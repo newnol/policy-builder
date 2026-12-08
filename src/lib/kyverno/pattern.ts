@@ -142,6 +142,7 @@ export function matchSelector(selector: unknown, labels: Record<string, string>)
       const have = labels[String(e["key"])];
       const values = strings(e["values"]);
       const op = String(e["operator"]);
+      if (!["In", "NotIn", "Exists", "DoesNotExist"].includes(op)) return false;
       if (op === "In" && (have === undefined || !values.includes(have))) return false;
       if (op === "NotIn" && have !== undefined && values.includes(have)) return false;
       if (op === "Exists" && have === undefined) return false;

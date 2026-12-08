@@ -583,6 +583,15 @@ export function runEngine(input: EngineInput): EngineOutput {
     });
 
   const objects = resources.docs.filter((d) => kindOf(d) !== "" && nameOf(d) !== "");
+  for (const d of resources.docs) {
+    if (kindOf(d) === "" || nameOf(d) === "")
+      warnings.push(
+        l(
+          "B\u1ecf qua m\u1ed9t t\u00e0i nguy\u00ean v\u00ec thi\u1ebfu kind ho\u1eb7c metadata.name.",
+          "Skipped a resource because it has no kind or metadata.name.",
+        ),
+      );
+  }
   if (!resources.errors.length && !objects.length)
     errors.push({
       source: "resources",
