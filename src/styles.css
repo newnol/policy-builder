@@ -51,6 +51,12 @@
   --color-allow: var(--allow);
   --color-audit: var(--audit);
   --color-audit-ink: var(--audit-ink);
+  --color-allow-ink: var(--allow-ink);
+  --color-block-ink: var(--block-ink);
+  --color-warn-ink: var(--warn-ink);
+  --color-unknown-ink: var(--unknown-ink);
+  --color-mutate-ink: var(--mutate-ink);
+  --color-generate-ink: var(--generate-ink);
   --color-block: var(--block);
   --color-mutate: var(--mutate);
   --color-generate: var(--generate);
@@ -85,6 +91,12 @@
   --allow: oklch(0.55 0.13 152);
   --audit: oklch(0.74 0.15 75);
   --audit-ink: oklch(0.47 0.1 70);
+  --allow-ink: oklch(0.42 0.11 152);
+  --block-ink: oklch(0.46 0.18 27);
+  --warn-ink: oklch(0.45 0.09 95);
+  --unknown-ink: oklch(0.4 0.03 258);
+  --mutate-ink: oklch(0.45 0.14 248);
+  --generate-ink: oklch(0.44 0.16 300);
   --block: oklch(0.55 0.2 27);
   --mutate: oklch(0.55 0.15 248);
   --generate: oklch(0.52 0.17 300);
