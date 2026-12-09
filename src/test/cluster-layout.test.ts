@@ -31,6 +31,14 @@ describe("2D map layout", () => {
     ...pod(name), id: `Namespace/${name}`, kind: "Namespace", name, namespace: "", generated,
   });
 
+  it("lays out aggregate cards without tile geometry, even in a single large namespace", () => {
+    const resources = Array.from({ length: 201 }, (_, i) => inNs(`pod-${i}`, "large"));
+    const map = layoutMap(resources, "namespace", { w: 800, h: 440 });
+    expect(map.groups[0]?.memberIds).toHaveLength(201);
+    expect(map.groups[0]?.slots).toHaveLength(0);
+    expect(map.viewBox.h).toBeLessThan(440);
+  });
+
   it("groups by namespace in first-seen order", () => {
     const map = layoutMap([inNs("a", "x"), inNs("b", "y"), inNs("c", "x")]);
     expect(map.groups.map((g) => [g.name, g.slots.length])).toEqual([["x", 2], ["y", 1]]);
@@ -44,6 +52,7 @@ describe("2D map layout", () => {
   it("keeps a Namespace object out of its namespace tiles but keeps its generated items", () => {
     const ns = namespaceObject("team", [{ kind: "NetworkPolicy", name: "deny-all" }]);
     const g = layoutMap([ns, inNs("a", "team")]).groups[0];
+    expect(g?.namespaceId).toBe(ns.id);
     expect(g).toBeDefined();
     if (!g) return;
     expect(g.memberIds).toEqual(["Pod/team/a"]);

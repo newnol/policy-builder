@@ -14,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { OUTCOME_META, STATUS_META } from "@/components/studio/parts";
 import { makeT, type T } from "@/lib/i18n";
-import { layoutMap, TILE_H, TILE_W, type MapGroup, type MapSlot } from "@/lib/kyverno/layout";
+import { layoutMap, MAP_AGGREGATE_ABOVE, TILE_H, TILE_W, type MapGroup, type MapSlot } from "@/lib/kyverno/layout";
 import type { Action, Lang, Outcome, ResourceResult, RuleResult } from "@/lib/kyverno/types";
 import { cn } from "@/lib/utils";
 
@@ -59,7 +59,6 @@ const LOOK: Record<Outcome, { rect: string; dash?: string; icon: LucideIcon; tex
 
 const HEADER_ORDER: Outcome[] = ["blocked", "unknown", "audited", "warned"];
 const DEFAULT_VIEWPORT = { w: 1000, h: 540 };
-const AGGREGATE_ABOVE = 200;
 const FAR_SCALE = 0.62;
 const PAD = 12;
 const POP_GAP = 10;
@@ -67,14 +66,10 @@ const FOCUS_RING = "outline-none focus-visible:[&>rect]:stroke-ring focus-visibl
 
 /** Fit the content into the viewport; never scale above 1:1 by expanding the box around its centre. */
 function fitView(box: ViewBox, viewport: { w: number; h: number }): ViewBox {
-  const k = Math.min(viewport.w / box.w, viewport.h / box.h);
-  if (k <= 1) return box;
-  return {
-    x: box.x + box.w / 2 - viewport.w / 2,
-    y: box.y + box.h / 2 - viewport.h / 2,
-    w: viewport.w,
-    h: viewport.h,
-  };
+  const scale = Math.min(1, viewport.w / box.w, viewport.h / box.h);
+  const w = viewport.w / scale;
+  const h = viewport.h / scale;
+  return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
 }
 
 /** The view origin that puts [pos, pos+size] fully inside [start, start+span] with a margin; `start` when it already fits. */
@@ -105,6 +100,8 @@ function asPolicy(res: ResourceResult, policy: string): ResourceResult | null {
   return {
     ...res,
     outcome,
+    results: rs,
+    generated: [], // The matching generate rows already describe their own outputs.
     mutated: rs.some((r) => r.status === "mutated"),
     unevaluated: rs.filter((r) => r.status === "error").length,
   };
@@ -187,7 +184,7 @@ function Tile({
   const cut = room > 1 ? (lead.length > room ? `${lead.slice(0, room - 1)}…` : lead) : "";
   const sub = cut && tail ? `${cut}${extra}` : cut || tail;
   const iconSize = far ? 14 * 1.6 : 14;
-  const nsPart = res.namespace ? `, namespace ${res.namespace}` : "";
+  const nsPart = res.namespace ? `, ${t("map_namespace")} ${res.namespace}` : "";
   const label = `${res.kind} ${res.name}${nsPart}: ${labels.outcome[res.outcome]}`;
   const open = () => {
     if (!off) onOpen(res.id);
@@ -212,7 +209,7 @@ function Tile({
         width={TILE_W}
         height={TILE_H}
         rx={6}
-        strokeDasharray={selected ? undefined : look.dash}
+        strokeDasharray={look.dash}
         className={cn(look.rect, selected ? "stroke-foreground stroke-[2.5]" : "group-hover/tile:stroke-foreground")}
       />
       <Glyph
@@ -250,6 +247,8 @@ function Tile({
 function Card({
   group,
   name,
+  namespace,
+  selectedId,
   members,
   total,
   filtering,
@@ -263,6 +262,8 @@ function Card({
 }: {
   group: MapGroup;
   name: string;
+  namespace: ResourceResult | null;
+  selectedId: string | null;
   members: ResourceResult[];
   /** Resources in the group before the policy filter hides the ones it does not match. */
   total: number;
@@ -313,36 +314,67 @@ function Card({
       {name}
     </text>
   );
+  const namespaceHeader = namespace && (() => {
+    const off = isOff(namespace.id);
+    const selected = namespace.id === selectedId;
+    const look = LOOK[namespace.outcome];
+    const open = () => onOpen(namespace.id);
+    return (
+      <g
+        role="button"
+        tabIndex={off ? -1 : 0}
+        aria-disabled={off || undefined}
+        aria-pressed={selected}
+        aria-label={`${namespace.kind} ${name}: ${labels.outcome[namespace.outcome]}`}
+        data-id={namespace.id}
+        onClick={off ? undefined : open}
+        onKeyDown={off ? undefined : onKey(open)}
+        className={cn(off ? "opacity-20" : "cursor-pointer", FOCUS_RING)}
+      >
+        <rect x={x + PAD} y={y + 8} width={122} height={24} rx={5} strokeDasharray={look.dash}
+          className={cn(look.rect, selected && "stroke-foreground stroke-[2.5]")} />
+        <Glyph icon={look.icon} x={x + PAD + 5} y={y + 13} size={14} className={look.text} />
+        <text x={x + PAD + 23} y={y + 24} className="text-[12px] font-semibold fill-foreground">
+          {name.length > 13 ? `${name.slice(0, 12)}…` : name}
+        </text>
+      </g>
+    );
+  })();
 
   if (aggregate) {
     const open = () => onAggregate(group.name);
     return (
-      <g
-        role="button"
-        tabIndex={0}
-        aria-label={`${name}: ${t("map_aggregate").replace("{n}", String(members.length))}`}
-        onClick={open}
-        onKeyDown={onKey(open)}
-        className={cn("cursor-pointer", FOCUS_RING)}
-      >
-        <rect x={x} y={y} width={w} height={h} rx={10} className="fill-card stroke-border" />
-        {title}
-        {header}
-        <text x={x + w / 2} y={y + h / 2} textAnchor="middle" className="text-[12px] fill-muted-foreground">
-          {t("map_aggregate").replace("{n}", String(members.length))}
-        </text>
+      <g role="group" aria-label={name}>
+        <g
+          role="button"
+          tabIndex={0}
+          aria-label={`${name}: ${t("map_aggregate").replace("{n}", String(members.length))}`}
+          onClick={open}
+          onKeyDown={onKey(open)}
+          className={cn("cursor-pointer", FOCUS_RING)}
+        >
+          <rect x={x} y={y} width={w} height={h} rx={10} className="fill-card stroke-border" />
+          {!namespaceHeader && title}
+          {header}
+          <text x={x + w / 2} y={y + 57} textAnchor="middle" className="text-[12px] fill-muted-foreground">
+            {t("map_aggregate").replace("{n}", String(members.length))}
+          </text>
+        </g>
+        {namespaceHeader}
       </g>
     );
   }
 
   const gen = group.generated;
-  const first = gen?.items[0];
+  const matchingItems = gen?.items.filter((item) => !isOff(item.sourceId)) ?? [];
+  const items = matchingItems.length ? matchingItems : gen?.items ?? [];
+  const first = items[0];
   const dim = filtering ? "opacity-30" : undefined;
   const footerOff = first !== undefined && isOff(first.sourceId);
   return (
     <g role="group" aria-label={name}>
       <rect x={x} y={y} width={w} height={h} rx={10} className="fill-card stroke-border" />
-      {title}
+      {namespaceHeader ?? title}
       {header}
       {group.blockedCaption && (
         <text x={group.blockedCaption.x} y={group.blockedCaption.y} className={cn("text-[11px] font-medium fill-block-ink", dim)}>
@@ -360,14 +392,14 @@ function Card({
             role="button"
             tabIndex={footerOff ? -1 : 0}
             aria-disabled={footerOff ? "true" : undefined}
-            aria-label={`${t("map_generated")}: ${gen.items.map((i) => `${i.kind} ${i.name}`).join(", ")}`}
+            aria-label={`${t("map_generated")}: ${items.map((i) => `${i.kind} ${i.name}`).join(", ")}`}
             onClick={footerOff ? undefined : () => onOpen(first.sourceId)}
             onKeyDown={footerOff ? undefined : onKey(() => onOpen(first.sourceId))}
             className={cn(footerOff ? undefined : "cursor-pointer hover:[&_text]:underline", FOCUS_RING, dim)}
           >
             <Glyph icon={Plus} x={gen.x} y={gen.y + 7} size={14} className="text-generate-ink" />
             <text x={gen.x + 20} y={gen.y + 18} className="text-[12px] font-medium fill-generate-ink">
-              {`${first.kind} ${first.name}${gen.items.length > 1 ? ` +${gen.items.length - 1}` : ""}`}
+              {`${first.kind} ${first.name}${items.length > 1 ? ` +${items.length - 1}` : ""}`}
             </text>
           </g>
         </>
@@ -548,23 +580,31 @@ export default function ClusterMap({
 
   const map = useMemo(() => layoutMap(resources, groupBy, viewport), [resources, groupBy, viewport]);
   const byId = useMemo(() => new Map(resources.map((r) => [r.id, r])), [resources]);
-  const [vb, setVb] = useState<ViewBox>(map.viewBox);
-  const maxW = map.viewBox.w * 2;
+  const shownById = useMemo(() => {
+    if (policy === null) return byId;
+    const shown = new Map<string, ResourceResult>();
+    for (const [id, resource] of byId) {
+      const result = asPolicy(resource, policy);
+      if (result) shown.set(id, result);
+    }
+    return shown;
+  }, [byId, policy]);
+  const fittedView = useMemo(() => fitView(map.viewBox, viewport), [map, viewport]);
+  const [vb, setVb] = useState<ViewBox>(fittedView);
+  const maxW = fittedView.w * 2;
   const endX = map.viewBox.x + map.viewBox.w;
   const far = Math.min(viewport.w / vb.w, viewport.h / vb.h) < FAR_SCALE;
-  const aggregate = resources.length > AGGREGATE_ABOVE;
-  // Aggregate mode ignores the filter visually; the chip still names it.
-  const filter = aggregate ? null : policy;
-  const hits = policy === null ? 0 : resources.filter((r) => r.results.some((x) => x.policy === policy)).length;
-  const popRes = popoverOpen && selectedId !== null ? (byId.get(selectedId) ?? null) : null;
+  const aggregate = resources.length > MAP_AGGREGATE_ABOVE;
+  const hits = shownById.size;
+  const popRes = popoverOpen && selectedId !== null ? (shownById.get(selectedId) ?? null) : null;
   const popOpen = popRes !== null;
 
   // Fit on mount, on every new layout, and on each fit request.
   useEffect(() => {
     if (!resources.length) return;
-    setVb(fitView(map.viewBox, viewport));
+    setVb(fittedView);
     setFitted(true);
-  }, [map, viewport, fitRequest, resources.length]);
+  }, [fittedView, fitRequest, resources.length]);
 
   // A focus request centres the selected tile only when it came from outside the map (e.g. the list)
   // and the tile is out of view: a click on the map itself never moves the view.
@@ -594,8 +634,8 @@ export default function ClusterMap({
 
   // The selected resource was removed: close its dialog, and do not reopen it if it comes back.
   useEffect(() => {
-    if (popoverOpen && selectedId !== null && !byId.has(selectedId)) setPopoverOpen(false);
-  }, [byId, selectedId, popoverOpen]);
+    if (popoverOpen && selectedId !== null && !shownById.has(selectedId)) setPopoverOpen(false);
+  }, [shownById, selectedId, popoverOpen]);
 
   useEffect(() => {
     if (chipSeq) clearRef.current?.focus();
@@ -709,7 +749,7 @@ export default function ClusterMap({
   const zoom = (k: number) => setVb((prev) => zoomView(prev, k, { x: prev.x + prev.w / 2, y: prev.y + prev.h / 2 }, maxW));
 
   // Under the active policy, a resource it did not match: its tile is dimmed and must not open.
-  const isOff = (id: string) => filter !== null && !byId.get(id)?.results.some((x) => x.policy === filter);
+  const isOff = (id: string) => !shownById.has(id);
   // Keyboard focus pans (never zooms) so a partly visible tile sits fully inside the view.
   // A pointer or touch tap never moves the map; only focus that follows keyboard input may pan it.
   const revealTile = ({ x, y }: MapSlot) => {
@@ -748,7 +788,7 @@ export default function ClusterMap({
   const groupViews = (group: MapGroup) =>
     group.slots.flatMap((slot) => {
       const raw = byId.get(slot.id);
-      return raw ? [{ slot, raw, shown: filter === null ? raw : asPolicy(raw, filter) }] : [];
+      return raw ? [{ slot, raw, shown: shownById.get(slot.id) ?? null }] : [];
     });
 
   return (
@@ -777,15 +817,23 @@ export default function ClusterMap({
       >
         {map.groups.map((group) => {
           const views = groupViews(group);
-          const members = views.flatMap((v) => (v.shown ? [v.shown] : []));
+          const namespace = group.namespaceId === null ? null : (byId.get(group.namespaceId) ?? null);
+          const shownNamespace = namespace ? shownById.get(namespace.id) : undefined;
+          const members = group.memberIds.flatMap((id) => {
+            const member = shownById.get(id);
+            return member ? [member] : [];
+          });
+          if (shownNamespace) members.push(shownNamespace);
           return (
             <Card
               key={group.name}
               group={group}
               name={groupName(group.name, labels, t)}
+              namespace={shownNamespace ?? namespace}
+              selectedId={selectedId}
               members={members}
-              total={views.length}
-              filtering={filter !== null}
+              total={group.memberIds.length + (namespace ? 1 : 0)}
+              filtering={policy !== null}
               labels={labels}
               t={t}
               aggregate={aggregate}

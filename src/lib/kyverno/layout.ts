@@ -100,6 +100,7 @@ export function layoutCluster(resources: ResourceResult[], groupBy: "namespace" 
 
 // 2D map units are SVG user units (≈ CSS px at zoom 1).
 export const TILE_W = 164;
+export const MAP_AGGREGATE_ABOVE = 200;
 export const TILE_H = 40;
 const TILE_GAP = 8;
 const CARD_PAD = 12;
@@ -128,6 +129,8 @@ export interface MapGroup {
   h: number;
   /** Ids of resources drawn as tiles in this card (excludes the Namespace object in namespace mode). */
   memberIds: string[];
+  /** The Namespace represented by the card header, if present. */
+  namespaceId: string | null;
   /** Blocked tiles first, then the rest, each in input order. */
   slots: MapSlot[];
   /** Baseline position of the "blocked at admission" caption; null without a blocked tile. */
@@ -149,81 +152,126 @@ export function layoutMap(
   groupBy: "namespace" | "node" = "namespace",
   viewport: { w: number; h: number } = { w: 1000, h: 540 },
 ): ClusterMap {
-  const groups = groupResources(resources, groupBy);
-  const fit = (map: ClusterMap) => Math.min(viewport.w / map.viewBox.w, viewport.h / map.viewBox.h);
-  // Keep the cards-per-row whose layout scales the most into the viewport; ties keep the earlier one.
-  let best = layoutRows(groups, groupBy, 1);
-  let bestK = fit(best);
-  for (let perRow = 2; perRow <= groups.size; perRow++) {
-    const map = layoutRows(groups, groupBy, perRow);
-    const k = fit(map);
-    if (k > bestK + 1e-9) {
-      best = map;
-      bestK = k;
+  const aggregate = resources.length > MAP_AGGREGATE_ABOVE;
+  const cards = Array.from(groupResources(resources, groupBy), ([name, members]) =>
+    makeCard(name, members, groupBy, aggregate),
+  );
+  const measure = (perRow: number) => {
+    let w = 0;
+    let h = 0;
+    let rowW = 0;
+    let rowH = 0;
+    for (const [index, card] of cards.entries()) {
+      rowW += card.w + (index % perRow === 0 ? 0 : CARD_GAP);
+      rowH = Math.max(rowH, card.h);
+      if ((index + 1) % perRow === 0 || index === cards.length - 1) {
+        w = Math.max(w, rowW);
+        h += rowH + (h ? CARD_GAP : 0);
+        rowW = 0;
+        rowH = 0;
+      }
     }
+    return { w: Math.max(1, w), h: Math.max(1, h) };
+  };
+  const fit = ({ w, h }: { w: number; h: number }) =>
+    Math.min(viewport.w / (w + 2 * MARGIN), viewport.h / (h + 2 * MARGIN));
+  let bestColumns = 1;
+  let bounds = measure(bestColumns);
+  // Test nearby counts for small layouts and sample wider grids for very large clusters.
+  for (let columns = 2; columns <= cards.length; ) {
+    const candidate = measure(columns);
+    if (fit(candidate) > fit(bounds) + 1e-9) {
+      bestColumns = columns;
+      bounds = candidate;
+    }
+    if (columns === cards.length) break;
+    columns = Math.min(cards.length, columns + Math.max(1, Math.floor(columns / 8)));
   }
-  return best;
-}
 
-function layoutRows(groups: Map<string, ResourceResult[]>, groupBy: "namespace" | "node", perRow: number): ClusterMap {
-  const cards: MapGroup[] = [];
   let x = 0;
   let y = 0;
   let rowH = 0;
-  let i = 0;
-  for (const [name, all] of groups) {
-    if (i > 0 && i % perRow === 0) {
+  for (const [index, card] of cards.entries()) {
+    if (index > 0 && index % bestColumns === 0) {
       x = 0;
       y += rowH + CARD_GAP;
       rowH = 0;
     }
-    // A Namespace object is the card itself when grouping by namespace.
-    const members = all.filter((r) => !(groupBy === "namespace" && r.kind === "Namespace"));
-    const blocked = members.filter((r) => r.outcome === "blocked");
-    const admitted = members.filter((r) => r.outcome !== "blocked");
-    const cols = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(Math.max(members.length, 1)))));
-    const w = CARD_PAD * 2 + cols * TILE_W + (cols - 1) * TILE_GAP;
-
-    const slots: MapSlot[] = [];
-    let cy = y + CARD_HEAD;
-    let blockedCaption: MapGroup["blockedCaption"] = null;
-    let divider: MapGroup["divider"] = null;
-    if (blocked.length) {
-      blockedCaption = { x: x + CARD_PAD, y: cy + 10 };
-      cy += CAPTION;
-      slots.push(...tilesAt(blocked, x, cy, cols));
-      cy += gridHeight(blocked.length, cols);
-      if (admitted.length) {
-        divider = { x1: x + CARD_PAD, x2: x + w - CARD_PAD, y: cy + 10 };
-        cy += 20;
-      }
+    card.x = x;
+    card.y = y;
+    for (const slot of card.slots) {
+      slot.x += x;
+      slot.y += y;
+      slot.frac = (slot.x + TILE_W / 2) / bounds.w;
     }
-    slots.push(...tilesAt(admitted, x, cy, cols));
-    cy += gridHeight(admitted.length, cols);
-
-    const items = all.flatMap((r) => r.generated.map((g) => ({ ...g, sourceId: r.id })));
-    let generated: MapGroup["generated"] = null;
-    if (items.length) {
-      generated = { x: x + CARD_PAD, x2: x + w - CARD_PAD, y: cy + 8, items };
-      cy += GEN_H + 8;
+    if (card.blockedCaption) {
+      card.blockedCaption.x += x;
+      card.blockedCaption.y += y;
     }
-
-    const h = cy - y + CARD_PAD;
-    cards.push({ name, x, y, w, h, memberIds: members.map((r) => r.id), slots, blockedCaption, divider, generated });
-    x += w + CARD_GAP;
-    rowH = Math.max(rowH, h);
-    i += 1;
+    if (card.divider) {
+      card.divider.x1 += x;
+      card.divider.x2 += x;
+      card.divider.y += y;
+    }
+    if (card.generated) {
+      card.generated.x += x;
+      card.generated.x2 += x;
+      card.generated.y += y;
+    }
+    x += card.w + CARD_GAP;
+    rowH = Math.max(rowH, card.h);
   }
-  const maxX = Math.max(1, ...cards.map((c) => c.x + c.w));
-  const maxY = Math.max(1, ...cards.map((c) => c.y + c.h));
-  for (const c of cards) for (const s of c.slots) s.frac = (s.x + TILE_W / 2) / maxX;
-  return { groups: cards, viewBox: { x: -MARGIN, y: -MARGIN, w: maxX + MARGIN * 2, h: maxY + MARGIN * 2 } };
+  return { groups: cards, viewBox: { x: -MARGIN, y: -MARGIN, w: bounds.w + MARGIN * 2, h: bounds.h + MARGIN * 2 } };
 }
 
-function tilesAt(list: ResourceResult[], left: number, top: number, cols: number): MapSlot[] {
+function makeCard(name: string, all: ResourceResult[], groupBy: "namespace" | "node", aggregate: boolean): MapGroup {
+  const namespace = groupBy === "namespace" ? all.find((r) => r.kind === "Namespace") : undefined;
+  const members = namespace ? all.filter((r) => r.kind !== "Namespace") : all;
+  const memberIds = members.map((r) => r.id);
+  const namespaceId = namespace?.id ?? null;
+  const namespaceWidth = namespace ? 280 : 0;
+  if (aggregate) {
+    return {
+      name, x: 0, y: 0, w: 280, h: 80, memberIds, namespaceId, slots: [],
+      blockedCaption: null, divider: null, generated: null,
+    };
+  }
+
+  const blocked = members.filter((r) => r.outcome === "blocked");
+  const admitted = members.filter((r) => r.outcome !== "blocked");
+  const cols = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(Math.max(members.length, 1)))));
+  const w = Math.max(namespaceWidth, CARD_PAD * 2 + cols * TILE_W + (cols - 1) * TILE_GAP);
+
+  const slots: MapSlot[] = [];
+  let cy = CARD_HEAD;
+  let blockedCaption: MapGroup["blockedCaption"] = null;
+  let divider: MapGroup["divider"] = null;
+  if (blocked.length) {
+    blockedCaption = { x: CARD_PAD, y: cy + 10 };
+    cy += CAPTION;
+    slots.push(...tilesAt(blocked, cy, cols));
+    cy += gridHeight(blocked.length, cols);
+    if (admitted.length) {
+      divider = { x1: CARD_PAD, x2: w - CARD_PAD, y: cy + 10 };
+      cy += 20;
+    }
+  }
+  slots.push(...tilesAt(admitted, cy, cols));
+  cy += gridHeight(admitted.length, cols);
+
+  const items = all.flatMap((r) => r.generated.map((g) => ({ ...g, sourceId: r.id })));
+  let generated: MapGroup["generated"] = null;
+  if (items.length) {
+    generated = { x: CARD_PAD, x2: w - CARD_PAD, y: cy + 8, items };
+    cy += GEN_H + 8;
+  }
+  return { name, x: 0, y: 0, w, h: cy + CARD_PAD, memberIds, namespaceId, slots, blockedCaption, divider, generated };
+}
+
+function tilesAt(list: ResourceResult[], top: number, cols: number): MapSlot[] {
   return list.map((r, k) => ({
     id: r.id,
-    x: left + CARD_PAD + (k % cols) * (TILE_W + TILE_GAP),
+    x: CARD_PAD + (k % cols) * (TILE_W + TILE_GAP),
     y: top + Math.floor(k / cols) * (TILE_H + TILE_GAP),
     frac: 0,
   }));

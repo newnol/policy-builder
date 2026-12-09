@@ -291,11 +291,11 @@ export function Studio({ lang, onLang }: Props) {
     setExplorerOpen(true);
   };
 
-  const jumpToResource = (resource: Pick<ResourceResult, "kind" | "name" | "namespace">) => {
+  const jumpToResource = (resource: Pick<ResourceResult, "kind" | "name" | "namespace">, openEditor = true) => {
     const targetPath = findFileForResource(latestFiles.current, resource);
     setTab("resources");
     if (targetPath) setActivePaths((prev) => ({ ...prev, resources: targetPath }));
-    setEditorOpen(true);
+    if (openEditor) setEditorOpen(true);
     setRevealRule(null);
     setRevealLine(null);
     setReveal((previous) => ({ resource, request: (previous?.request ?? 0) + 1 }));
@@ -311,12 +311,12 @@ export function Studio({ lang, onLang }: Props) {
     setRevealRule((previous) => ({ policy, rule, request: (previous?.request ?? 0) + 1 }));
   };
 
-  const selectResource = (id: string) => {
+  const selectResource = (id: string, openEditor = true) => {
     setSelectedId(id);
     const resource = evaluation?.resources.find((item) => item.id === id);
     if (resource) {
       setFocusRequest((v) => v + 1);
-      jumpToResource(resource);
+      jumpToResource(resource, openEditor);
     }
   };
 
@@ -901,7 +901,7 @@ export function Studio({ lang, onLang }: Props) {
                   onGroupSelect={(name) => { setGroup(name); setListLimit(100); }}
                   revision={revision}
                   selectedId={selectedId}
-                  onSelect={selectResource}
+                  onSelect={(id) => selectResource(id, false)}
                   labels={{ outcome: outcomeLabels, clusterScoped: t("clusterScoped") }}
                   lang={lang}
                 />

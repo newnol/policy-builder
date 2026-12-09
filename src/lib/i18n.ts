@@ -93,6 +93,7 @@ export const DICT = {
   map_aria: l("Bản đồ cụm", "Cluster map"),
   map_blocked_caption: l("Chặn khi admission", "Blocked at admission"),
   map_unscheduled: l("Chưa có node", "No node"),
+  map_namespace: l("không gian tên", "namespace"),
   map_nonpod: l("Không phải Pod", "Not a Pod"),
   map_col_policy: l("Policy", "Policy"),
   map_col_type: l("Kiểu", "Type"),

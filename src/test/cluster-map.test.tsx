@@ -116,6 +116,22 @@ describe("ClusterMap groups", () => {
   });
 });
 
+describe("ClusterMap namespace cards", () => {
+  it.each(["blocked", "unknown"] as const)("shows and opens a %s Namespace verdict on its card", (outcome) => {
+    const onSelect = vi.fn();
+    const namespace = resource("Namespace", "demo", "", outcome, [
+      rule("check-namespace", "require-team", "Enforce", outcome === "blocked" ? "fail" : "error"),
+    ]);
+    renderMap({ resources: [namespace], onSelect });
+
+    const card = screen.getByRole("group", { name: "demo" });
+    fireEvent.click(within(card).getByRole("button", { name: `Namespace demo: ${LABELS.outcome[outcome]}` }));
+
+    expect(onSelect).toHaveBeenCalledWith(namespace.id);
+    expect(within(screen.getByRole("dialog", { name: "demo" })).getByText(LABELS.outcome[outcome])).toBeInTheDocument();
+  });
+});
+
 describe("ClusterMap tiles", () => {
   it("names each resource tile with its kind, name and outcome label", () => {
     renderMap();
@@ -219,6 +235,15 @@ describe("ClusterMap policy filter", () => {
     expect(tile(/Pod db.*Not evaluated/)).toBeInTheDocument();
   });
 
+  it("uses the same policy verdict and rules in the tile and its details", () => {
+    renderMap({ policy: "add-defaults" });
+    fireEvent.click(tile(/Pod web.*Compliant/));
+
+    const dialog = screen.getByRole("dialog", { name: "web" });
+    expect(within(dialog).getByText("Compliant")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /no-latest/ })).not.toBeInTheDocument();
+  });
+
   it("says the policy matches nothing when no resource matches it", () => {
     renderMap({ policy: "ghost" });
 
@@ -259,6 +284,30 @@ describe("ClusterMap aggregate mode", () => {
     fireEvent.click(screen.getByRole("button", { name: /^alpha:/ }));
 
     expect(onGroupSelect).toHaveBeenCalledWith("alpha");
+  });
+});
+
+describe("ClusterMap zoom bounds", () => {
+  const viewBox = () => screen.getByRole("group", { name: DICT.map_aria.en })
+    .getAttribute("viewBox")!.split(" ").map(Number);
+
+  it("zooms out from the fitted view for a one-Pod cluster", () => {
+    renderMap({ resources: [CLUSTER[0]!] });
+    const before = viewBox();
+    fireEvent.click(screen.getByRole("button", { name: DICT.map_zoom_out.en }));
+    expect(viewBox()[2]).toBeGreaterThan(before[2]!);
+  });
+
+  it("fits a tall non-aggregate map to the viewport aspect ratio and can reveal tile names", () => {
+    const resources = Array.from({ length: 200 }, (_, i) => resource("Pod", `sample-${i}`, "demo", "passed", []));
+    renderMap({ resources });
+    const [, , w, h] = viewBox();
+    expect(w! / h!).toBeCloseTo(1000 / 540);
+    expect(screen.queryByText("sample-0")).not.toBeInTheDocument();
+
+    const zoomIn = screen.getByRole("button", { name: DICT.map_zoom_in.en });
+    for (let i = 0; i < 15; i++) fireEvent.click(zoomIn);
+    expect(screen.getByText("sample-0")).toBeInTheDocument();
   });
 });
 
