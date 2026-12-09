@@ -31,6 +31,7 @@ import {
 } from "@/lib/workspace";
 import { parseWorkspace, serializeWorkspace } from "@/lib/workspace-file";
 import { checkInputSize, RunCoordinator } from "@/lib/run-coordinator";
+import { findSavedNativeRuleSource } from "@/lib/native-rule-source";
 import { evaluateSaveInWorker, SAVE_WORKER_ERROR, shouldUseWorkerForSave } from "@/lib/save-evaluation";
 import { SAMPLE_CONTEXT, SAMPLE_RESOURCES, TEMPLATES } from "@/lib/kyverno/samples";
 import { TEMPLATE_PACKS, insertTemplatePack } from "@/lib/kyverno/packs";
@@ -133,6 +134,7 @@ export function Studio({ lang, onLang }: Props) {
   const [revealRule, setRevealRule] = useState<{ policy: string; rule: string; request: number } | null>(null);
   const [revealLine, setRevealLine] = useState<RevealLineRequest | null>(null);
   const [resourceLocationUnavailable, setResourceLocationUnavailable] = useState(false);
+  const [ruleSourceUnavailable, setRuleSourceUnavailable] = useState(false);
   const [editorOpen, setEditorOpen] = useState(true);
   const [editorWidth, setEditorWidth] = useState(46);
   const [query, setQuery] = useState("");
@@ -285,6 +287,7 @@ export function Studio({ lang, onLang }: Props) {
     setEvaluation(out.evaluation);
     setRevision((r) => r + 1);
     setResourceLocationUnavailable(false);
+    setRuleSourceUnavailable(false);
     setRevealLine((previous) => previous?.path !== undefined ? null : previous);
     const sameInput = compiled.input.resources === appliedCompiled.input.resources;
     setSelectedId((prev) =>
@@ -497,17 +500,40 @@ export function Studio({ lang, onLang }: Props) {
   };
 
   const jumpToRule = (policy: string, rule: string) => {
+    const drafts = latestFiles.current;
+    const identity = { policy, rule };
+    const native = evaluation?.policies.some((info) =>
+      info.kind === "ValidatingAdmissionPolicy" && info.name === policy && info.rules > 0)
+      ? findSavedNativeRuleSource(appliedFiles, drafts, disabledPolicies, identity)
+      : null;
+    if (native?.status === "unavailable") {
+      setRuleSourceUnavailable(true);
+      return;
+    }
+    const exact = native?.location;
+    const targetPath = exact?.path ?? findFileForRule(drafts, identity);
+    setRuleSourceUnavailable(false);
     showMobilePane("editor");
-    const targetPath = findFileForRule(latestFiles.current, { policy, rule });
     setTab("policy");
     if (targetPath) setActivePaths((prev) => ({ ...prev, policy: targetPath }));
     setEditorOpen(true);
     setReveal(null);
+    if (exact) {
+      setRevealRule(null);
+      setRevealLine((previous) => ({
+        line: exact.line,
+        path: exact.path,
+        request: (previous?.request ?? 0) + 1,
+        focus: true,
+      }));
+      return;
+    }
     setRevealLine(null);
-    setRevealRule((previous) => ({ policy, rule, request: (previous?.request ?? 0) + 1 }));
+    setRevealRule((previous) => ({ ...identity, request: (previous?.request ?? 0) + 1 }));
   };
 
   const selectResource = (id: string, openEditor = true) => {
+    setRuleSourceUnavailable(false);
     setSelectedId(id);
     const resource = evaluation?.resources.find((item) => item.id === id);
     if (resource) {
@@ -1286,6 +1312,12 @@ export function Studio({ lang, onLang }: Props) {
                     {resourceLocationUnavailable && (
                       <p role="status" className="text-xs text-muted-foreground">{t("staleResourceLocation")}</p>
                     )}
+                    <output
+                      aria-atomic="true"
+                      className={cn("block text-xs text-muted-foreground", !ruleSourceUnavailable && "sr-only")}
+                    >
+                      {ruleSourceUnavailable ? t("unavailableRuleSource") : ""}
+                    </output>
                     {selected.unevaluated > 0 && (
                       <p className="text-xs font-medium text-audit-ink">
                         {selected.unevaluated} {t("incRules")}

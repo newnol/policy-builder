@@ -156,6 +156,7 @@ export const DICT = {
   inputOccurrence: l("Mục {index}/{total}", "Input {index}/{total}"),
   ambiguousOwner: l("Tham chiếu owner khớp nhiều dòng đầu vào.", "The owner reference matches multiple input rows."),
   staleResourceLocation: l("Tệp nguồn đã thay đổi. Lưu & chạy để nhảy đến đúng dòng YAML.", "The source file changed. Save & run to jump to the exact YAML row."),
+  unavailableRuleSource: l("Không thể xác định tệp YAML của rule. Hãy khôi phục tệp gốc hoặc xử lý tên trùng, rồi Lưu & chạy.", "Could not locate this rule’s YAML. Restore the file or remove name conflicts, then Save & run to refresh the source."),
   map_unevaluated: l("+{n} chưa mô phỏng", "+{n} not simulated"),
   map_no_node: l("chưa có node", "no node"),
   map_zoom_in: l("Phóng to", "Zoom in"),
