@@ -1,6 +1,7 @@
 import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, stringify } from "yaml";
-import { attachmentProblem, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams } from "./admission-attachments";
-import { celError, celEval, nativeCelInputError } from "./cel";
+import { attachmentProblem, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams, selectorProblem } from "./admission-attachments";
+import { celError, celEval, isCelLiteralFalse, nativeCelInputError, usesCelIdentifier } from "./cel";
+import { NAMESPACE_NAME, namespaceInputIndeterminate, namespaceLabelMatch, rememberNamespace, type NamespaceSnapshots } from "./namespace-context";
 import { evaluateLiteralConditions } from "./deny-conditions";
 import { prepareStaticRule, staticInputs, substituteStatic, UNRESOLVED, type StaticInputs } from "./static-context";
 import { evaluatePodSecurity } from "./pod-security";
@@ -104,7 +105,7 @@ function imagesOf(o: Obj): string[] {
 
 interface Env {
   staticInputs: StaticInputs;
-  nsLabels: Record<string, Record<string, string>>;
+  nsLabels: NamespaceSnapshots;
   signed: string[];
   exceptions: Obj[];
   paramDocs: Obj[];
@@ -127,11 +128,27 @@ interface Unit {
   run: (obj: Obj, ns: string, env: Env) => RunOut | null;
 }
 
-const nsLabelsFor = (o: Obj, ns: string, env: Env): Record<string, string> | null => {
-  if (kindOf(o) === "Namespace") return { ...labelsOf(o), "kubernetes.io/metadata.name": nameOf(o) };
-  if (ns === "") return null;
-  return env.nsLabels[ns] ?? { "kubernetes.io/metadata.name": ns };
+const namespaceLabelsFor = (o: Obj, ns: string, env: Env): Record<string, string> | null => {
+  if (kindOf(o) === "Namespace" || !ns) return null;
+  const snapshots = env.nsLabels.get(ns);
+  return snapshots ? (snapshots.size === 1 ? snapshots.values().next().value ?? null : null) : { [NAMESPACE_NAME]: ns };
 };
+
+function ambiguousNamespaceObject(o: Obj, ns: string, env: Env, nodes: unknown[]): boolean {
+  return kindOf(o) !== "Namespace" && (env.nsLabels.get(ns)?.size ?? 0) > 1 &&
+    nodes.some((node) => isObj(node) && ["expression", "messageExpression"].some((key) =>
+      typeof node[key] === "string" && usesCelIdentifier(node[key], "namespaceObject")));
+}
+
+function matchKyvernoNamespace(selector: unknown, o: Obj, ns: string, env: Env, ignoreInvalid: boolean, clusterMatch: boolean): FilterMatch {
+  const invalid = selectorProblem(selector, true);
+  if (invalid || !isObj(selector)) return ignoreInvalid ? true : `namespaceSelector.${invalid ?? "labelSelector"}`;
+  if (kindOf(o) === "Namespace")
+    return matchSelector(selector, { ...labelsOf(o), [NAMESPACE_NAME]: nameOf(o) });
+  if (!ns) return clusterMatch;
+  const result = namespaceLabelMatch(selector, ns, env.nsLabels.get(ns));
+  return typeof result === "string" ? `namespaceSelector: ${result}` : result;
+}
 
 // ---------- kyverno.io ClusterPolicy / Policy ----------
 
@@ -140,7 +157,7 @@ function kindMatches(spec: string, kind: string): boolean {
   return glob(seg, kind);
 }
 
-function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude: boolean, ignoreInvalidSelectors = false): boolean {
+function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude: boolean, ignoreInvalidSelectors = false): FilterMatch {
   if (!isObj(filter)) return false;
   const r = filter["resources"];
   if (!isObj(r)) return !forExclude || userFilterField(filter) !== undefined;
@@ -157,10 +174,6 @@ function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude
     (ignoreInvalidSelectors && invalidSelectorExpression(selector) !== null) ||
     (labels !== null && matchSelector(selector, labels));
   if (r["selector"] !== undefined && !selectorMatches(r["selector"], labelsOf(o))) return false;
-  if (r["namespaceSelector"] !== undefined) {
-    const labels = nsLabelsFor(o, ns, env);
-    if (!selectorMatches(r["namespaceSelector"], labels)) return false;
-  }
   const ann = r["annotations"];
   if (isObj(ann)) {
     const have = dig(o, "metadata", "annotations");
@@ -169,7 +182,8 @@ function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude
       if (got === undefined || !glob(String(v), String(got))) return false;
     }
   }
-  return true;
+  const namespaceSelector = r["namespaceSelector"];
+  return namespaceSelector === undefined ? true : matchKyvernoNamespace(namespaceSelector, o, ns, env, ignoreInvalidSelectors, false);
 }
 
 const USER_FILTER_FIELDS = ["subjects", "roles", "clusterRoles"] as const;
@@ -190,10 +204,11 @@ function blockMatch(
   ignoreInvalidSelectors = false,
 ): FilterMatch {
   if (!isObj(block)) return !forExclude;
-  const matches = (filter: unknown): FilterMatch =>
-    isObj(filter) && filterMatches(filter, o, ns, env, forExclude, ignoreInvalidSelectors)
-      ? (userFilterField(filter) ?? true)
-      : false;
+  const matches = (filter: unknown): FilterMatch => {
+    if (!isObj(filter)) return false;
+    const result = filterMatches(filter, o, ns, env, forExclude, ignoreInvalidSelectors);
+    return result === true ? (userFilterField(filter) ?? true) : result;
+  };
   const any = Array.isArray(block["any"]) ? block["any"] : null;
   const all = Array.isArray(block["all"]) ? block["all"] : null;
   const filters = any ?? all;
@@ -292,7 +307,7 @@ function celChecks(
 }
 
 const celContext = (o: Obj, ns: string, env: Env): Record<string, unknown> => {
-  const labels = nsLabelsFor(o, ns, env);
+  const labels = namespaceLabelsFor(o, ns, env);
   return {
     object: o,
     oldObject: null,
@@ -352,7 +367,7 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
       if (matched.scopeError) return { ...matched, resolve: unresolved };
       if (env.exceptions.length) {
         const effectiveRule = direct ? name : `${kindOf(o) === "CronJob" ? "autogen-cronjob" : "autogen"}-${name}`;
-        const e = exceptionFor(env.exceptions, home ? `${home}/${policy}` : policy, effectiveRule, o, ns, env.nsLabels,
+        const e = exceptionFor(env.exceptions, home ? `${home}/${policy}` : policy, effectiveRule,
           (block, exclude) => blockMatch(block, o, ns, env, exclude));
         if (e?.error) return { ...matched, scopeError: unsupported(e.error), resolve: unresolved };
         if (e?.skip) return { ...matched, resolve: unresolved, scopeError: { status: "skipped" as const,
@@ -418,6 +433,8 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           }
           if (isObj(validate["cel"])) {
             const cel = validate["cel"];
+            if (ambiguousNamespaceObject(o, ns, env, [...list(cel["expressions"]), ...list(cel["variables"])]))
+              return unsupported("namespaceObject: conflicting Namespace labels");
             return celChecks(list(cel["expressions"]), list(cel["variables"]), celContext(o, ns, env), message);
           }
           const patterns =
@@ -581,20 +598,23 @@ function resourceRuleMatches(rule: unknown, o: Obj): boolean {
   return !names.length || names.includes(nameOf(o));
 }
 
-function constraintsMatch(mc: unknown, o: Obj, ns: string, env: Env, ignoreInvalidSelectors = false): boolean {
+function constraintsMatch(mc: unknown, o: Obj, ns: string, env: Env, ignoreInvalidSelectors = false): FilterMatch {
   if (!isObj(mc)) return true;
   const rules = list(mc["resourceRules"]);
   if (rules.length && !rules.some((r) => resourceRuleMatches(r, o))) return false;
   if (list(mc["excludeResourceRules"]).some((r) => resourceRuleMatches(r, o))) return false;
-  const namespaceSelector = mc["namespaceSelector"];
-  if (namespaceSelector !== undefined) {
-    const labels = nsLabelsFor(o, ns, env);
-    if (labels && !(ignoreInvalidSelectors && invalidSelectorExpression(namespaceSelector)) && !matchSelector(namespaceSelector, labels)) return false;
-  }
   const objectSelector = mc["objectSelector"];
-  return objectSelector === undefined ||
-    (ignoreInvalidSelectors && invalidSelectorExpression(objectSelector) !== null) ||
-    matchSelector(objectSelector, labelsOf(o));
+  if (objectSelector !== undefined && !(ignoreInvalidSelectors && invalidSelectorExpression(objectSelector) !== null) &&
+      !matchSelector(objectSelector, labelsOf(o))) return false;
+  const namespaceSelector = mc["namespaceSelector"];
+  return namespaceSelector === undefined ? true : matchKyvernoNamespace(namespaceSelector, o, ns, env, ignoreInvalidSelectors, true);
+}
+
+/** Only settle unknown Namespace inputs with a condition independent of all CEL data. */
+function hasLiteralFalseCondition(conditions: unknown): boolean {
+  return list(conditions).some((condition) =>
+    isObj(condition) && typeof condition["expression"] === "string" &&
+    isCelLiteralFalse(condition["expression"]));
 }
 
 function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit {
@@ -633,8 +653,12 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
         const policyScope = nativeMatch(constraints, obj, ns, env.nsLabels, env.paramDocs);
         const bindingScope = nativeMatch(bs["matchResources"], obj, ns, env.nsLabels, env.paramDocs);
         if (policyScope === false || bindingScope === false) return null;
-        if (typeof policyScope === "string") return unsupported(`matchConstraints.${policyScope}`);
-        if (typeof bindingScope === "string") return unsupported(`binding.matchResources.${bindingScope}`);
+        if (typeof policyScope === "string" || typeof bindingScope === "string") {
+          if (action && [policyScope, bindingScope].every((scope) => scope === true || namespaceInputIndeterminate(scope)) &&
+              hasLiteralFalseCondition(spec["matchConditions"])) return null;
+          if (typeof policyScope === "string") return unsupported(`matchConstraints.${policyScope}`);
+          if (typeof bindingScope === "string") return unsupported(`binding.matchResources.${bindingScope}`);
+        }
         if (!isObj(constraints) || !Array.isArray(constraints["resourceRules"]) || !constraints["resourceRules"].length ||
             !nameOf(binding) || !Array.isArray(spec["validations"]) || !spec["validations"].length ||
             spec["validations"].some(v => !isObj(v) || typeof v["expression"] !== "string")) return unsupported("ValidatingAdmissionPolicy / Binding spec");
@@ -674,13 +698,25 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
         return checks.find(r => r.status === "error") ?? checks.find(r => r.status === "fail") ?? checks[0] ?? null;
       }
       const ignoreInvalidSelectors = selectorIssue !== null;
-      let o: Obj | null = constraintsMatch(constraints, obj, ns, env, ignoreInvalidSelectors) ? obj : null;
-      if (!o && autogen.includes(plural(kindOf(obj)))) {
+      let o = obj;
+      let matched = constraintsMatch(constraints, obj, ns, env, ignoreInvalidSelectors);
+      if (matched === false && autogen.includes(plural(kindOf(obj)))) {
         const view = podView(obj);
-        if (view && constraintsMatch(constraints, view, ns, env, ignoreInvalidSelectors)) o = view;
+        if (view) {
+          o = view;
+          matched = constraintsMatch(constraints, o, ns, env, ignoreInvalidSelectors);
+        }
       }
-      if (!o) return null;
+      if (matched === false) return null;
       if (selectorIssue) return unsupported(`matchConstraints.${selectorIssue}`);
+      if (typeof matched === "string")
+        return namespaceInputIndeterminate(matched) && hasLiteralFalseCondition(spec["matchConditions"])
+          ? null : unsupported(`matchConstraints.${matched}`);
+
+      if (ambiguousNamespaceObject(o, ns, env,
+        [...list(spec["matchConditions"]), ...list(spec["variables"]), ...list(spec["validations"])]))
+        return hasLiteralFalseCondition(spec["matchConditions"])
+          ? null : unsupported("namespaceObject: conflicting Namespace labels");
 
       const ctx = celContext(o, ns, env);
       try {
@@ -910,13 +946,14 @@ export function runEngine(input: EngineInput): EngineOutput {
 
   const env: Env = {
     staticInputs: staticInputs(objects, context.docs),
-    nsLabels: Object.create(null),
+    nsLabels: new Map(),
     exceptions: attachments.filter(isException),
     paramDocs: [...resources.docs, ...context.docs],
     signed: context.docs.flatMap((d) => strings(d["signedImages"])),
   };
   for (const o of [...context.docs, ...objects]) {
-    if (o["apiVersion"] === "v1" && kindOf(o) === "Namespace") env.nsLabels[nameOf(o)] = { ...labelsOf(o), "kubernetes.io/metadata.name": nameOf(o) };
+    if (o["apiVersion"] === "v1" && kindOf(o) === "Namespace" && nameOf(o))
+      rememberNamespace(env.nsLabels, nameOf(o), labelsOf(o));
   }
 
   const nodeNames = new Set(objects.filter((o) => kindOf(o) === "Node").map(nameOf));

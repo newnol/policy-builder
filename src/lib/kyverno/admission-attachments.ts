@@ -1,3 +1,4 @@
+import { namespaceLabelMatch, type NamespaceSnapshots } from "./namespace-context";
 // Offline helpers for native Kubernetes admission bindings and legacy Kyverno exceptions.
 // A string is a diagnostic for a match that cannot be decided from the pasted inputs.
 import { glob, isObj, matchSelector } from "./pattern";
@@ -23,7 +24,7 @@ const and = (matches: Match[]): Match =>
 const any = (matches: Match[]): Match =>
   matches.includes(true) ? true : (matches.find((x) => typeof x === "string") ?? false);
 
-function selectorProblem(sel: unknown, wildcards = false): string | null {
+export function selectorProblem(sel: unknown, wildcards = false): string | null {
   if (!isObj(sel) || !only(sel, ["matchLabels", "matchExpressions"])) return "labelSelector";
   const labels = sel["matchLabels"];
   if (
@@ -59,7 +60,7 @@ function nsSelector(
   sel: unknown,
   o: Obj,
   ns: string,
-  namespaces: Record<string, Record<string, string>>,
+  namespaces: NamespaceSnapshots,
 ): Match {
   const invalid = selectorProblem(sel);
   if (invalid || !isObj(sel)) return invalid ?? "namespaceSelector";
@@ -69,14 +70,8 @@ function nsSelector(
       "kubernetes.io/metadata.name": String(meta(o)["name"]),
     });
   if (!ns) return true; // For cluster-scoped objects other than Namespace the namespace selector is ignored.
-  if (Object.hasOwn(namespaces, ns)) return matchSelector(sel, namespaces[ns]!);
-  const keys = [
-    ...Object.keys(isObj(sel["matchLabels"]) ? sel["matchLabels"] : {}),
-    ...(Array.isArray(sel["matchExpressions"]) ? sel["matchExpressions"].map((e) => e.key) : []),
-  ];
-  if (keys.some((k) => k !== "kubernetes.io/metadata.name"))
-    return "namespaceSelector: Namespace labels";
-  return matchSelector(sel, { "kubernetes.io/metadata.name": ns });
+  const result = namespaceLabelMatch(sel, ns, namespaces.get(ns));
+  return typeof result === "string" ? `namespaceSelector: ${result}` : result;
 }
 
 // Never infer an irregular plural, scope or equivalent API conversion for a custom GVK.
@@ -177,7 +172,7 @@ export function nativeMatch(
   mc: unknown,
   o: Obj,
   ns: string,
-  namespaces: Record<string, Record<string, string>>,
+  namespaces: NamespaceSnapshots,
   docs: Obj[],
 ): Match {
   if (mc === undefined) return true;
@@ -333,12 +328,7 @@ export function resolveParams(
 }
 
 type Block = (block: unknown, forExclude: boolean) => Match;
-function blockProblem(
-  block: unknown,
-  o: Obj,
-  ns: string,
-  namespaces: Record<string, Record<string, string>>,
-): string | null {
+function blockProblem(block: unknown): string | null {
   if (!isObj(block)) return "match / exclude";
   if ("any" in block || "all" in block) {
     if (Object.keys(block).length !== 1) return "match / exclude";
@@ -349,7 +339,7 @@ function blockProblem(
       items.some((f) => !isObj(f) || has(f, "any") || has(f, "all"))
     )
       return "match / exclude";
-    return items.map((f) => blockProblem(f, o, ns, namespaces)).find(Boolean) ?? null;
+    return items.map((f) => blockProblem(f)).find(Boolean) ?? null;
   }
   if (
     !only(block, ["resources", "subjects", "roles", "clusterRoles"]) ||
@@ -384,8 +374,7 @@ function blockProblem(
     return "resources.selector";
   if (
     r["namespaceSelector"] !== undefined &&
-    (selectorProblem(r["namespaceSelector"], true) ||
-      typeof nsSelector(r["namespaceSelector"], o, ns, namespaces) === "string")
+    selectorProblem(r["namespaceSelector"], true)
   )
     return "resources.namespaceSelector";
   return null;
@@ -395,9 +384,6 @@ export function exceptionFor(
   exceptions: Obj[],
   policy: string,
   rule: string,
-  o: Obj,
-  ns: string,
-  namespaces: Record<string, Record<string, string>>,
   block: Block,
 ): { skip?: string; error?: string } | null {
   let pending: string | undefined;
@@ -420,8 +406,8 @@ export function exceptionFor(
     const id = `${meta(e)["namespace"] ?? "default"}/${meta(e)["name"] ?? "?"}`;
     const invalid = !meta(e)["name"]
       ? "metadata.name"
-      : blockProblem(s["match"], o, ns, namespaces) ||
-        (s["exclude"] !== undefined ? blockProblem(s["exclude"], o, ns, namespaces) : null);
+      : blockProblem(s["match"]) ||
+        (s["exclude"] !== undefined ? blockProblem(s["exclude"]) : null);
     if (invalid) {
       pending = `PolicyException ${id}: ${invalid}`;
       continue;
@@ -434,7 +420,8 @@ export function exceptionFor(
       typeof x === "string" ||
       !only(s, ["match", "exclude", "exceptions", "background"])
     ) {
-      pending = `PolicyException ${id}: conditions / filters`;
+      const reason = typeof m === "string" ? `match.${m}` : typeof x === "string" ? `exclude.${x}` : "conditions / filters";
+      pending = `PolicyException ${id}: ${reason}`;
       continue;
     }
     return { skip: id };
