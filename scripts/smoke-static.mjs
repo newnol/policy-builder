@@ -5,7 +5,12 @@ import assert from "node:assert/strict";
 const origin = "http://127.0.0.1:4173";
 const startPage = `${origin}/?lang=en`;
 const devtools = "127.0.0.1:9223";
-const chrome = spawn("google-chrome", ["--headless", "--window-size=1440,950", "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-port=9223", "--user-data-dir=/tmp/policy-builder-chrome", startPage], { stdio: ["ignore", "ignore", "pipe"] });
+// The GitHub Ubuntu runner installs Google Chrome at this absolute path.
+const chrome = spawn(
+  "/usr/bin/google-chrome",
+  ["--headless", "--window-size=1440,950", "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-port=9223", "--user-data-dir=/tmp/policy-builder-chrome", startPage],
+  { env: { ...process.env, PATH: "/usr/bin:/bin" }, stdio: ["ignore", "ignore", "pipe"] },
+);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const systemCode = (code) => typeof code === "string" && /^[A-Z][A-Z0-9_]{0,31}$/.test(code) ? code : "unknown";
 let launchError;
@@ -15,10 +20,14 @@ chrome.stderr?.setEncoding("utf8").on("data", (chunk) => {
   launchStderr = (launchStderr + chunk).slice(-4096);
 });
 
+function launchProcessState() {
+  if (launchError) return `process error ${launchError}`;
+  if (chrome.exitCode !== null) return `exit code ${chrome.exitCode}`;
+  if (chrome.signalCode !== null) return `signal ${chrome.signalCode}`;
+  return "process had not exited";
+}
+
 function startupDetails(lastProbe) {
-  const processState = launchError ? `process error ${launchError}`
-    : chrome.exitCode !== null ? `exit code ${chrome.exitCode}`
-    : chrome.signalCode !== null ? `signal ${chrome.signalCode}` : "process had not exited";
   // Never emit the stderr itself: Chrome may include local paths, URLs or other environment details.
   const signatures = [
     [/DevTools listening on ws:/i, "DevTools reported a listening socket"],
@@ -27,9 +36,10 @@ function startupDetails(lastProbe) {
     [/profile.*in use|failed to create.*singleton/i, "profile lock"],
     [/sandbox.*(?:not supported|failed)|no usable sandbox/i, "sandbox error"],
   ].filter(([pattern]) => pattern.test(launchStderr)).map(([, label]) => label);
-  const chromeState = signatures.length ? signatures.join(", ")
-    : launchStderr ? "stderr present; no recognized startup signature" : "no stderr";
-  return `${processState}; ${lastProbe}; ${chromeState}`;
+  let chromeState = "no stderr";
+  if (signatures.length > 0) chromeState = signatures.join(", ");
+  else if (launchStderr) chromeState = "stderr present; no recognized startup signature";
+  return `${launchProcessState()}; ${lastProbe}; ${chromeState}`;
 }
 
 try {
