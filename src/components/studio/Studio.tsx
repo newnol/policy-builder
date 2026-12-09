@@ -31,12 +31,14 @@ import {
 } from "@/lib/workspace";
 import { parseWorkspace, serializeWorkspace } from "@/lib/workspace-file";
 import { checkInputSize, RunCoordinator } from "@/lib/run-coordinator";
+import { evaluateSaveInWorker, SAVE_WORKER_ERROR, shouldUseWorkerForSave } from "@/lib/save-evaluation";
 import { SAMPLE_CONTEXT, SAMPLE_RESOURCES, TEMPLATES } from "@/lib/kyverno/samples";
 import { TEMPLATE_PACKS, insertTemplatePack } from "@/lib/kyverno/packs";
 import type { TemplatePack } from "@/lib/kyverno/samples";
 import type {
   EngineError,
   EngineInput,
+  EngineOutput,
   Evaluation,
   Lang,
   Outcome,
@@ -254,16 +256,15 @@ export function Studio({ lang, onLang }: Props) {
   }, [lang]);
 
   const runs = useRef(new RunCoordinator());
-  const applyFiles = (nextFiles: WorkspaceEntry[], disabled: ReadonlySet<string>): boolean => {
-    const runId = runs.current.begin();
-    const compiled = compileWorkspace(nextFiles);
-    const tooBig = checkInputSize(compiled.input);
-    if (tooBig) {
-      setErrors([{ source: "policy", message: tooBig }]);
-      return false;
-    }
-    const out = safeRun({ ...compiled.input, policy: filterPolicyDocs(compiled.input.policy, disabled) });
-    if (!runs.current.isCurrent(runId)) return false;
+  const activeSave = useRef<AbortController | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => () => activeSave.current?.abort(), []);
+
+  const finishRun = (
+    nextFiles: WorkspaceEntry[],
+    compiled: ReturnType<typeof compileWorkspace>,
+    out: EngineOutput,
+  ): boolean => {
     if (!out.ok) {
       const mapped: MappedError[] = out.errors.map((e) => {
         const hit = mapLineToFile(compiled.spans[e.source], e.line);
@@ -290,6 +291,20 @@ export function Studio({ lang, onLang }: Props) {
     );
     return true;
   };
+  const applyFiles = (nextFiles: WorkspaceEntry[], disabled: ReadonlySet<string>): boolean => {
+    activeSave.current?.abort();
+    activeSave.current = null;
+    setSaving(false);
+    runs.current.begin();
+    const compiled = compileWorkspace(nextFiles);
+    const tooBig = checkInputSize(compiled.input);
+    if (tooBig) {
+      setErrors([{ source: "policy", message: tooBig }]);
+      return false;
+    }
+    const out = safeRun({ ...compiled.input, policy: filterPolicyDocs(compiled.input.policy, disabled) });
+    return finishRun(nextFiles, compiled, out);
+  };
   const clearTemplateNotice = () => {
     setTemplateNotice(null);
     setLastTemplateAdditions([]);
@@ -300,6 +315,52 @@ export function Studio({ lang, onLang }: Props) {
     if (!ran) return;
     clearTemplateNotice();
     if (openMobileResults) showMobilePane("results");
+  };
+  const saveExplicitly = (openMobileResults = false) => {
+    const nextFiles = latestFiles.current;
+    const compiled = compileWorkspace(nextFiles);
+    if (!shouldUseWorkerForSave(compiled.input)) {
+      apply(nextFiles, openMobileResults);
+      return;
+    }
+
+    activeSave.current?.abort();
+    activeSave.current = null;
+    const runId = runs.current.begin();
+    const tooBig = checkInputSize(compiled.input);
+    setRunAnnounced(false);
+    if (tooBig) {
+      setSaving(false);
+      setErrors([{ source: "policy", message: tooBig }]);
+      return;
+    }
+
+    const controller = new AbortController();
+    activeSave.current = controller;
+    const sourceFocus = document.activeElement;
+    setErrors([]);
+    setSaving(true);
+    const current = () => !controller.signal.aborted && runs.current.isCurrent(runId);
+    const finish = () => {
+      activeSave.current = null;
+      setSaving(false);
+    };
+    void evaluateSaveInWorker(
+      { input: compiled.input, disabledPolicies: [...disabledPolicies] },
+      controller.signal,
+    ).then((out) => {
+      if (!current()) return;
+      finish();
+      const ran = finishRun(nextFiles, compiled, out);
+      setRunAnnounced(ran);
+      if (!ran || latestFiles.current !== nextFiles) return;
+      clearTemplateNotice();
+      if (openMobileResults && document.activeElement === sourceFocus) showMobilePane("results");
+    }).catch(() => {
+      if (!current()) return;
+      finish();
+      setErrors([{ source: "policy", message: SAVE_WORKER_ERROR }]);
+    });
   };
   const togglePolicy = (key: string) => {
     const next = new Set(disabledPolicies);
@@ -455,6 +516,9 @@ export function Studio({ lang, onLang }: Props) {
   };
 
   const dirty = useMemo(() => isWorkspaceDirty(files, appliedFiles), [files, appliedFiles]);
+  let saveStateLabel: DictKey = "applied";
+  if (saving) saveStateLabel = "running";
+  else if (dirty) saveStateLabel = "unsaved";
   const roleFiles = useMemo(() => files.filter((f) => f.role === tab), [files, tab]);
   const activeFile = roleFiles.find((f) => f.path === activePaths[tab]) ?? roleFiles[0] ?? null;
   const errorPaths = useMemo(
@@ -786,7 +850,7 @@ export function Studio({ lang, onLang }: Props) {
                       ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  <Button size="sm" className="ml-auto h-11 sm:ml-0 lg:h-8" onClick={() => apply(latestFiles.current, true)}>
+                  <Button size="sm" className="ml-auto h-11 sm:ml-0 lg:h-8" aria-busy={saving} onClick={() => saveExplicitly(true)}>
                     <Play />
                     {t("save")}
                   </Button>
@@ -1007,9 +1071,9 @@ export function Studio({ lang, onLang }: Props) {
                     )}
                     <p
                       data-testid="save-state"
-                      className={cn("shrink-0 text-[11px] font-medium", dirty ? "text-audit-ink" : "text-allow")}
+                      className={cn("shrink-0 text-[11px] font-medium", saving || dirty ? "text-audit-ink" : "text-allow")}
                     >
-                      {dirty ? t("unsaved") : t("applied")}
+                      {t(saveStateLabel)}
                     </p>
                   </div>
                   {tab === "resources" && (
@@ -1030,7 +1094,7 @@ export function Studio({ lang, onLang }: Props) {
                             label={t(`tab_${tab}`)}
                             value={activeFile.content}
                             onChange={(value) => setFiles((prev) => updateWorkspaceFileContent(prev, activeFile.path, value))}
-                            onSave={() => apply(latestFiles.current)}
+                            onSave={() => saveExplicitly()}
                           />
                         </Suspense>
                       </ClientOnly>
