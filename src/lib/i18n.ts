@@ -51,6 +51,7 @@ export const DICT = {
   templateUndo: l("Hoàn tác thêm tệp", "Undo add"),
   templateUndoLabel: l("Hoàn tác thêm tệp: bỏ các tệp vừa thêm chưa chỉnh sửa", "Undo add: remove unchanged files from the last template addition"),
   save: l("Lưu & chạy", "Save & run"),
+  running: l("Đang chạy…", "Running…"),
   unsaved: l("Có thay đổi chưa lưu", "Unsaved changes"),
   applied: l("Đã áp dụng", "Applied"),
   errTitle: l("Chưa chạy được. Kết quả vẫn là của lần chạy thành công trước.", "Could not run. Results still show the last successful run."),
