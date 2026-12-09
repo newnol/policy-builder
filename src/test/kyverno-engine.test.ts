@@ -1164,6 +1164,48 @@ spec:
     expect(web?.results[0]?.message.en).toContain("namespace shop");
   });
 
+  it.each([
+    ['name: "{{request.object.metadata.name}}-{{suffix}}"'],
+    ['namespace: "{{suffix}}"'],
+    ['name: ["{{suffix}}"]'],
+    ['kind: "{{suffix}}"'],
+    ['data: {value: "{{suffix}}"}'],
+    ['data: {"{{suffix}}": literal}'],
+    [String.raw`name: '\{{request.object.metadata.name}}'`],
+  ])("reports unsupported generate substitutions as unknown: %s", (field) => {
+    const evaluation = runOnResources(
+      `apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: test-generate
+spec:
+  rules:
+    - name: generate-config
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      context:
+        - name: suffix
+          variable:
+            value: sample
+      generate:
+        apiVersion: v1
+        ${field}
+`,
+      `apiVersion: v1
+kind: Pod
+metadata: {name: web, namespace: shop}
+`,
+    );
+    const web = evaluation.resources[0];
+    expect(web?.outcome).toBe("unknown");
+    expect(web?.generated).toEqual([]);
+    expect(web?.results[0]).toMatchObject({ status: "error", type: "generate" });
+    expect(web?.results[0]?.message.en).toContain("generate");
+    expect(evaluation.complete).toBe(false);
+  });
+
   it("redacts stringData from Secret mutation previews too", () => {
     const evaluation = runOnResources(
       `apiVersion: kyverno.io/v1

@@ -224,4 +224,26 @@ describe("static admission attachments", () => {
         .row.outcome,
     ).toBe("unknown");
   });
+  it.each([
+    ["error before false", "object.metadata.annotations['missing'] == 'never'", "false"],
+    ["false before error", "false", "object.metadata.annotations['missing'] == 'never'"],
+  ])("skips validation when a native condition is false: %s", (_order, first, second) => {
+    const matchConditions = [first, second].map((expression, i) => ({ name: "condition-" + i, expression }));
+    const { row, evaluation } = simulate([vap({ matchConditions }), bind()]);
+    expect(row.outcome).toBe("unmatched");
+    expect(row.results).toEqual([]);
+    expect(evaluation.complete).toBe(true);
+  });
+
+  it("reports an error when no native condition is definitively false", () => {
+    const matchConditions = [
+      { name: "matched", expression: "true" },
+      { name: "error", expression: "object.metadata.annotations['missing'] == 'never'" },
+    ];
+    const { row, evaluation } = simulate([vap({ matchConditions }), bind()]);
+    expect(row.outcome).toBe("unknown");
+    expect(row.results[0]?.status).toBe("error");
+    expect(row.results[0]?.message.en).toContain("matchConditions");
+    expect(evaluation.complete).toBe(false);
+  });
 });
