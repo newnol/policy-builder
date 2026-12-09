@@ -62,15 +62,13 @@ try {
     await sleep(500);
   }
   assert.ok(ready, "Simulator and editor did not render");
-  if (await evaluate('!!document.querySelector("canvas")')) {
-    let fitted = false;
-    for (let i = 0; i < 20; i++) {
-      fitted = await evaluate('!!document.querySelector("[data-scene-fitted]")');
-      if (fitted) break;
-      await sleep(250);
-    }
-    assert.ok(fitted, "Initial 3D cluster scene did not auto-fit to overview");
+  let fitted = false;
+  for (let i = 0; i < 20; i++) {
+    fitted = await evaluate('!!document.querySelector("[data-scene-fitted]")');
+    if (fitted) break;
+    await sleep(250);
   }
+  assert.ok(fitted, "Initial cluster map did not auto-fit to overview");
   assert.ok(await evaluate(`!!document.querySelector('[aria-label="Search resources"]')`), "English view did not render");
   await evaluate('document.querySelector(".cm-content").focus()');
   await call("Input.insertText", { text: `# ${MARKER}\n# static-smoke-test\n` });
@@ -80,13 +78,19 @@ try {
   assert.ok(await evaluate('!!document.querySelector("[aria-label=\\"Open editor\\"]")'), "Editor did not collapse");
   await evaluate('document.querySelector("[aria-label=\\"Open editor\\"]").click()');
   assert.ok(await evaluate('document.querySelector(".cm-content").innerText.includes("static-smoke-test")'), "Draft was lost when editor reopened");
-  // Run the simulation with the marker in the draft, then exercise the 3D view.
+  // Run the simulation with the marker in the draft, then exercise the cluster map.
   await evaluate(`Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Save & run').click()`);
   await sleep(500);
   assert.ok(await evaluate(`document.querySelector('[data-testid="save-state"]').textContent.trim() === 'Applied'`), "Save & run did not apply the draft");
   assert.ok(await evaluate('!!document.querySelector("[data-testid=score-value]")'), "Simulation did not render after Save & run");
-  await evaluate(`document.querySelector('canvas')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  // Clicking a map tile must open its details table without moving the view.
+  const viewBefore = await evaluate(`document.querySelector('[data-scene-fitted] svg').getAttribute('viewBox')`);
+  await evaluate(`document.querySelector('[data-id]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
   await sleep(300);
+  assert.ok(await evaluate(`!!document.querySelector('[data-scene-fitted] [role=dialog]')`), "Clicking a map tile did not open its details");
+  assert.equal(await evaluate(`document.querySelector('[data-scene-fitted] svg').getAttribute('viewBox')`), viewBefore, "Clicking a map tile moved the view");
+  await evaluate(`document.querySelector('[data-scene-fitted] [role=dialog] button').click()`);
+  await sleep(200);
   // Search and filters must update both the list and the visible match count.
   await evaluate(`(() => { const input = document.querySelector('[aria-label="Search resources"]'); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; setter.call(input, "net-debug"); input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await sleep(300);

@@ -41,10 +41,10 @@ import type {
   Source,
 } from "@/lib/kyverno/types";
 import { cn } from "@/lib/utils";
-import { ACTION_LABEL, OUTCOME_META, OUTCOMES, Panel, SceneBoundary, Segmented, STATUS_META, TYPE_LABEL, webglSupported } from "./parts";
+import { ACTION_LABEL, OUTCOME_META, OUTCOMES, Panel, Segmented, STATUS_META, TYPE_LABEL } from "./parts";
 import { WorkspaceFiles } from "./WorkspaceFiles";
 
-const ClusterScene = lazy(() => import("@/components/scene/ClusterScene"));
+const ClusterMap = lazy(() => import("@/components/scene/ClusterMap"));
 const YamlEditor = lazy(() => import("./YamlEditor"));
 
 const INITIAL: EngineInput = {
@@ -291,11 +291,11 @@ export function Studio({ lang, onLang }: Props) {
     setExplorerOpen(true);
   };
 
-  const jumpToResource = (resource: Pick<ResourceResult, "kind" | "name" | "namespace">) => {
+  const jumpToResource = (resource: Pick<ResourceResult, "kind" | "name" | "namespace">, openEditor = true) => {
     const targetPath = findFileForResource(latestFiles.current, resource);
     setTab("resources");
     if (targetPath) setActivePaths((prev) => ({ ...prev, resources: targetPath }));
-    setEditorOpen(true);
+    if (openEditor) setEditorOpen(true);
     setRevealRule(null);
     setRevealLine(null);
     setReveal((previous) => ({ resource, request: (previous?.request ?? 0) + 1 }));
@@ -311,12 +311,12 @@ export function Studio({ lang, onLang }: Props) {
     setRevealRule((previous) => ({ policy, rule, request: (previous?.request ?? 0) + 1 }));
   };
 
-  const selectResource = (id: string) => {
+  const selectResource = (id: string, openEditor = true) => {
     setSelectedId(id);
     const resource = evaluation?.resources.find((item) => item.id === id);
     if (resource) {
       setFocusRequest((v) => v + 1);
-      jumpToResource(resource);
+      jumpToResource(resource, openEditor);
     }
   };
 
@@ -327,7 +327,6 @@ export function Studio({ lang, onLang }: Props) {
     () => new Set(errors.map((e) => e.filePath).filter((p): p is string => Boolean(p))),
     [errors],
   );
-  const hasWebgl = useMemo(() => (typeof document !== "undefined" ? webglSupported() : false), []);
   const appliedCompiled = useMemo(() => compileWorkspace(appliedFiles), [appliedFiles]);
   const allPolicies = useMemo(() => listPolicies(appliedCompiled.input.policy), [appliedCompiled.input.policy]);
   const policyFilesCount = useMemo(() => files.filter((f) => f.role === "policy").length, [files]);
@@ -887,42 +886,26 @@ export function Studio({ lang, onLang }: Props) {
             {filtered.length === 0 && <p className="border-b px-3.5 py-2 text-xs text-muted-foreground">{lang === "vi" ? "Không có tài nguyên khớp bộ lọc." : "No resources match the current filters."}</p>}
             {filtered.length > 200 && <p className="border-b px-3.5 py-2 text-xs text-muted-foreground">{lang === "vi" ? "Đang gom nhóm để giữ hiệu năng. Bấm nhóm để xem chi tiết." : "Grouped for performance. Select a group to see details."}</p>}
             <div className="relative h-[320px] bg-scene sm:h-[440px]">
-              <ClientOnly fallback={null}>
-                {hasWebgl ? (
-                  <Suspense
-                    fallback={
-                      <p className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                        {t("loadingScene")}
-                      </p>
-                    }
-                  >
-                    <SceneBoundary
-                      fallback={
-                        <p className="flex h-full items-center justify-center p-3 text-center text-sm text-muted-foreground" data-testid="no-webgl">
-                          {t("noWebgl")}
-                        </p>
-                      }
-                    >
-                      <ClusterScene
-                        resources={filtered}
-                        groupBy={groupBy}
-                        focusRequest={focusRequest}
-                        fitRequest={fitRequest}
-                        onGroupSelect={(name) => { setGroup(name); setListLimit(100); }}
-                        revision={revision}
-                        selectedId={selectedId}
-                        onSelect={selectResource}
-                        labels={{ outcome: outcomeLabels, clusterScoped: t("clusterScoped") }}
-                        fallbackText={t("noWebgl")}
-                      />
-                    </SceneBoundary>
-                  </Suspense>
-                ) : (
-                  <p className="flex h-full items-center justify-center p-3 text-center text-sm text-muted-foreground" data-testid="no-webgl">
-                    {t("noWebgl")}
+              <Suspense
+                fallback={
+                  <p className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                    {t("loadingScene")}
                   </p>
-                )}
-              </ClientOnly>
+                }
+              >
+                <ClusterMap
+                  resources={filtered}
+                  groupBy={groupBy}
+                  focusRequest={focusRequest}
+                  fitRequest={fitRequest}
+                  onGroupSelect={(name) => { setGroup(name); setListLimit(100); }}
+                  revision={revision}
+                  selectedId={selectedId}
+                  onSelect={(id) => selectResource(id, false)}
+                  labels={{ outcome: outcomeLabels, clusterScoped: t("clusterScoped") }}
+                  lang={lang}
+                />
+              </Suspense>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t bg-muted/25 px-3.5 py-2 text-[11px] text-muted-foreground">
               <ul aria-label={t("legend")} className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -939,7 +922,7 @@ export function Studio({ lang, onLang }: Props) {
                 ))}
                 <li>{t("simNote")}</li>
               </ul>
-              <span>{lang === "vi" ? "Kéo xoay · Cuộn zoom · Chuột phải di chuyển" : "Drag to orbit · Scroll to zoom · Right-drag to pan"}</span>
+              <span>{t("map_hint")}</span>
             </div>
           </Panel>
 
