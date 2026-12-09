@@ -16,7 +16,8 @@ export interface RuleResult {
   policy: string;
   rule: string;
   type: RuleType;
-  action: Action;
+  /** Null when the action cannot be determined from the supported inputs. */
+  action: Action | null;
   status: RuleStatus;
   message: L;
   changes: string[];

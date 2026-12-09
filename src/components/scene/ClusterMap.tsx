@@ -12,7 +12,7 @@ import {
   type RefObject,
 } from "react";
 import { Button } from "@/components/ui/button";
-import { OUTCOME_META, STATUS_META } from "@/components/studio/parts";
+import { OUTCOME_META, STATUS_META, TYPE_LABEL } from "@/components/studio/parts";
 import { makeT, type T } from "@/lib/i18n";
 import { layoutMap, MAP_AGGREGATE_ABOVE, TILE_H, TILE_W, type MapGroup, type MapSlot } from "@/lib/kyverno/layout";
 import type { Action, Lang, Outcome, ResourceResult, RuleResult } from "@/lib/kyverno/types";
@@ -486,7 +486,7 @@ function Details({
             <tbody>
               {rows.map((r, i) => {
                 const { icon: Icon, ink } = ruleLook(r);
-                const kind = r.type === "mutate" ? "Mutate" : r.type === "generate" ? "Generate" : r.type === "verifyImages" ? "VerifyImages" : r.action;
+                const kind = (r.type === "validate" ? r.action : null) ?? TYPE_LABEL[r.type].label;
                 return (
                   <tr key={i} className="border-b align-top">
                     <td className="px-3 py-2">

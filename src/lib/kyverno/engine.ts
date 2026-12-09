@@ -23,6 +23,7 @@ const l = (vi: string, en: string): L => ({ vi, en });
 const same = (text: string): L => ({ vi: text, en: text });
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const hasNonemptyField = (v: unknown): boolean => v !== undefined && (!Array.isArray(v) || v.length > 0);
 
 function dig(o: unknown, ...keys: string[]): unknown {
   let cur = o;
@@ -114,7 +115,7 @@ interface Unit {
   policy: string;
   rule: string;
   type: RuleType;
-  action: Action;
+  action: Action | null;
   /** Null when the rule does not apply to this resource. */
   run: (obj: Obj, ns: string, env: Env) => RunOut | null;
 }
@@ -135,7 +136,7 @@ function kindMatches(spec: string, kind: string): boolean {
 function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude: boolean, ignoreInvalidSelectors = false): boolean {
   if (!isObj(filter)) return false;
   const r = filter["resources"];
-  if (!isObj(r)) return !forExclude;
+  if (!isObj(r)) return !forExclude || userFilterField(filter) !== undefined;
   const kinds = strings(r["kinds"]);
   if (kinds.length && !kinds.some((k) => kindMatches(k, kindOf(o)))) return false;
   const names = [...strings(r["names"]), ...(typeof r["name"] === "string" ? [r["name"]] : [])];
@@ -164,11 +165,43 @@ function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude
   return true;
 }
 
-function blockMatches(block: unknown, o: Obj, ns: string, env: Env, forExclude: boolean, ignoreInvalidSelectors = false): boolean {
+const USER_FILTER_FIELDS = ["subjects", "roles", "clusterRoles"] as const;
+
+function userFilterField(filter: Obj): string | undefined {
+  return USER_FILTER_FIELDS.find((field) => hasNonemptyField(filter[field]));
+}
+
+/** An input resource can be in scope, out of scope, or depend on an unknown caller. */
+type FilterMatch = boolean | string;
+
+function blockMatch(
+  block: unknown,
+  o: Obj,
+  ns: string,
+  env: Env,
+  forExclude: boolean,
+  ignoreInvalidSelectors = false,
+): FilterMatch {
   if (!isObj(block)) return !forExclude;
-  if (Array.isArray(block["any"])) return block["any"].some((f) => filterMatches(f, o, ns, env, forExclude, ignoreInvalidSelectors));
-  if (Array.isArray(block["all"])) return block["all"].every((f) => filterMatches(f, o, ns, env, forExclude, ignoreInvalidSelectors));
-  return filterMatches(block, o, ns, env, forExclude, ignoreInvalidSelectors);
+  const matches = (filter: unknown): FilterMatch =>
+    isObj(filter) && filterMatches(filter, o, ns, env, forExclude, ignoreInvalidSelectors)
+      ? (userFilterField(filter) ?? true)
+      : false;
+  const any = Array.isArray(block["any"]) ? block["any"] : null;
+  const all = Array.isArray(block["all"]) ? block["all"] : null;
+  const filters = any ?? all;
+  if (filters) {
+    // Any can be settled by one definite match, all by one definite non-match.
+    const decisive = any !== null;
+    let uncertain: string | undefined;
+    for (const filter of filters) {
+      const result = matches(filter);
+      if (result === decisive) return decisive;
+      if (typeof result === "string") uncertain ??= result;
+    }
+    return uncertain ?? !decisive;
+  }
+  return matches(block);
 }
 
 function invalidSelectorAt(container: unknown, keys: string[]): string | null {
@@ -191,10 +224,6 @@ function invalidBlockSelector(block: unknown): string | null {
   return null;
 }
 
-const ruleMatches = (rule: Obj, o: Obj, ns: string, env: Env) =>
-  blockMatches(rule["match"], o, ns, env, false) &&
-  !(rule["exclude"] !== undefined && blockMatches(rule["exclude"], o, ns, env, true));
-
 const toAction = (v: unknown): Action => {
   const s = String(v).toLowerCase();
   return s === "enforce" ? "Enforce" : s === "warn" ? "Warn" : "Audit";
@@ -213,6 +242,17 @@ const unsupported = (what: string): RunOut => ({
   message: l(`Chưa mô phỏng được: ${what}.`, `Not simulated yet: ${what}.`),
 });
 const PASS = l("Đạt.", "Passed.");
+
+function validationMessage(message: string, obj: Obj, ns: string): string {
+  const values: Record<string, string> = {
+    "request.name": nameOf(obj),
+    "request.object.metadata.name": nameOf(obj),
+    "request.namespace": ns,
+    "request.object.metadata.namespace": ns,
+    "request.operation": "CREATE",
+  };
+  return message.replace(/\{\{\s*(request\.[\w.]+)\s*\}\}/g, (placeholder, key: string) => values[key] ?? placeholder);
+}
 
 function celChecks(
   validations: unknown[],
@@ -274,6 +314,9 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
   const home = kindOf(doc) === "Policy" ? str(dig(doc, "metadata", "namespace"), "default") : null;
   const autogen = dig(doc, "metadata", "annotations", "pod-policies.kyverno.io/autogen-controllers") !== "none";
   const units: Unit[] = [];
+  const policyActionOverride = hasNonemptyField(spec["validationFailureActionOverrides"])
+    ? "spec.validationFailureActionOverrides"
+    : undefined;
 
   for (const [i, raw] of list(spec["rules"]).entries()) {
     if (!isObj(raw)) continue;
@@ -281,35 +324,50 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
     const selectorIssue = invalidRuleSelector(rule);
     const selectorError = selectorIssue ? unsupported(selectorIssue) : null;
     const name = str(rule["name"], `rule-${i + 1}`);
-    const matches = selectorError
-      ? (o: Obj, ns: string, env: Env) => blockMatches(rule["match"], o, ns, env, false, true)
-      : (o: Obj, ns: string, env: Env) => ruleMatches(rule, o, ns, env);
-    const target = (o: Obj, ns: string, env: Env, pods: boolean): Obj | null => {
-      if (home !== null && (ns !== home || kindOf(o) === "Namespace")) return null;
-      if (matches(o, ns, env)) return o;
-      const view = pods && autogen ? podView(o) : null;
-      return view && matches(view, ns, env) ? view : null;
+    const scoped = (o: Obj, ns: string, env: Env) => {
+      const match = blockMatch(rule["match"], o, ns, env, false, selectorError !== null);
+      if (match === false) return null;
+      if (selectorError) return { o, scopeError: selectorError };
+      const exclude = blockMatch(rule["exclude"], o, ns, env, true);
+      if (exclude === true) return null;
+      const unsupportedFilter =
+        typeof match === "string" ? `match.${match}` : typeof exclude === "string" ? `exclude.${exclude}` : null;
+      return { o, scopeError: unsupportedFilter ? unsupported(unsupportedFilter) : null };
     };
-    const blocked = (): RunOut | null => {
-      if (selectorError) return selectorError;
+    const target = (o: Obj, ns: string, env: Env, pods: boolean) => {
+      if (home !== null && (ns !== home || kindOf(o) === "Namespace")) return null;
+      const direct = scoped(o, ns, env);
+      if (direct) return direct;
+      const view = pods && autogen ? podView(o) : null;
+      return view ? scoped(view, ns, env) : null;
+    };
+    const blocked = (scopeError: RunOut | null, actionOverride?: string): RunOut | null => {
+      if (scopeError) return scopeError;
       if (rule["preconditions"] !== undefined) return unsupported("preconditions");
+      if (rule["celPreconditions"] !== undefined) return unsupported("celPreconditions");
       if (rule["context"] !== undefined) return unsupported("context");
+      if (spec["applyRules"] === "One") return unsupported("spec.applyRules: One");
+      if (actionOverride) return unsupported(actionOverride);
       return null;
     };
 
     const validate = rule["validate"];
     if (isObj(validate)) {
+      const actionOverride = hasNonemptyField(validate["failureActionOverrides"])
+        ? "validate.failureActionOverrides"
+        : policyActionOverride;
       units.push({
         policy,
         rule: name,
         type: "validate",
-        action: toAction(validate["failureAction"] ?? spec["validationFailureAction"]),
+        action: actionOverride ? null : toAction(validate["failureAction"] ?? spec["validationFailureAction"]),
         run: (obj, ns, env) => {
-          const o = target(obj, ns, env, true);
-          if (!o) return null;
-          const stop = blocked();
+          const match = target(obj, ns, env, true);
+          if (!match) return null;
+          const { o, scopeError } = match;
+          const stop = blocked(scopeError, actionOverride);
           if (stop) return stop;
-          const message = str(validate["message"]);
+          const message = validationMessage(str(validate["message"]), o, ns);
           if (isObj(validate["cel"])) {
             const cel = validate["cel"];
             return celChecks(list(cel["expressions"]), list(cel["variables"]), celContext(o, ns, env), message);
@@ -350,9 +408,10 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
         type: "mutate",
         action: "Audit",
         run: (obj, ns, env) => {
-          const o = target(obj, ns, env, false);
-          if (!o) return null;
-          const stop = blocked();
+          const match = target(obj, ns, env, false);
+          if (!match) return null;
+          const { o, scopeError } = match;
+          const stop = blocked(scopeError);
           if (stop) return stop;
           const patch = mutate["patchStrategicMerge"];
           if (patch === undefined) {
@@ -382,9 +441,11 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
         type: "generate",
         action: "Audit",
         run: (obj, ns, env) => {
-          const o = target(obj, ns, env, false);
-          if (!o) return null;
-          if (selectorError) return selectorError;
+          const match = target(obj, ns, env, false);
+          if (!match) return null;
+          const { o, scopeError } = match;
+          const stop = blocked(scopeError);
+          if (stop) return stop;
           const subst = (text: string) =>
             text
               .replace(/\{\{\s*request\.object\.metadata\.name\s*\}\}/g, nameOf(o))
@@ -409,11 +470,13 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
         policy,
         rule: name,
         type: "verifyImages",
-        action: toAction(verify[0]?.["failureAction"] ?? spec["validationFailureAction"]),
+        action: policyActionOverride ? null : toAction(verify[0]?.["failureAction"] ?? spec["validationFailureAction"]),
         run: (obj, ns, env) => {
-          const o = target(obj, ns, env, true);
-          if (!o) return null;
-          if (selectorError) return selectorError;
+          const match = target(obj, ns, env, true);
+          if (!match) return null;
+          const { o, scopeError } = match;
+          const stop = blocked(scopeError, policyActionOverride);
+          if (stop) return stop;
           const refs = verify.flatMap((v) => [
             ...strings(v["imageReferences"]),
             ...(typeof v["image"] === "string" ? [v["image"]] : []),
@@ -471,8 +534,9 @@ function constraintsMatch(mc: unknown, o: Obj, ns: string, env: Env, ignoreInval
 function unitFromCelPolicy(doc: Obj): Unit {
   const policy = nameOf(doc) || "policy";
   const spec = isObj(doc["spec"]) ? doc["spec"] : {};
+  const native = kindOf(doc) === "ValidatingAdmissionPolicy";
   const actions = strings(spec["validationActions"]).map((a) => a.toLowerCase());
-  const action: Action =
+  const action: Action | null = native ? null :
     !actions.length || actions.includes("deny") ? "Enforce" : actions.includes("audit") ? "Audit" : "Warn";
   const home = kindOf(doc).startsWith("Namespaced") ? str(dig(doc, "metadata", "namespace"), "default") : null;
   const autogen = strings(dig(spec, "autogen", "podControllers", "controllers"));
@@ -493,6 +557,7 @@ function unitFromCelPolicy(doc: Obj): Unit {
       }
       if (!o) return null;
       if (selectorIssue) return unsupported(`matchConstraints.${selectorIssue}`);
+      if (native) return unsupported("ValidatingAdmissionPolicyBinding");
       const ctx = celContext(o, ns, env);
       try {
         for (const c of list(spec["matchConditions"])) {
@@ -580,7 +645,9 @@ function policyUnitsForDoc(doc: Obj): { units: Unit[]; info: PolicyInfo } | null
       name: nameOf(doc) || "policy",
       kind,
       rules: mine.length,
-      actions: [...new Set(mine.filter((u) => u.type === "validate" || u.type === "verifyImages").map((u) => u.action))],
+      actions: [...new Set(mine.flatMap((u) =>
+        (u.type === "validate" || u.type === "verifyImages") && u.action !== null ? [u.action] : []
+      ))],
       types: [...new Set(mine.map((u) => u.type))],
     },
   };
@@ -628,8 +695,8 @@ export function runEngine(input: EngineInput): EngineOutput {
     errors.push({
       source: "policy",
       message: l(
-        "Không tìm thấy policy nào mô phỏng được. Hỗ trợ: ClusterPolicy, Policy, ValidatingPolicy, ValidatingAdmissionPolicy.",
-        "No policy that can be simulated was found. Supported: ClusterPolicy, Policy, ValidatingPolicy, ValidatingAdmissionPolicy.",
+        "Không tìm thấy policy nào mô phỏng được. Hỗ trợ: ClusterPolicy, Policy, ValidatingPolicy.",
+        "No policy that can be simulated was found. Supported: ClusterPolicy, Policy, ValidatingPolicy.",
       ),
     });
 

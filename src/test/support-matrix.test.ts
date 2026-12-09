@@ -18,7 +18,17 @@ describe("Kyverno support matrix fixtures", () => {
       const resource = out.evaluation.resources[0];
       expect(resource?.outcome).toBe(fixture.outcome);
       if (fixture.ruleStatus) expect(resource?.results[0]?.status).toBe(fixture.ruleStatus);
-      expect(resource?.results.some((r) => r.status === "error") ?? false).toBe(!!fixture.incomplete);
+      if (fixture.message) expect(resource?.results[0]?.message.en).toContain(fixture.message);
+      if (fixture.withoutKnownAction) {
+        expect(resource?.results[0]?.action).toBeNull();
+        expect(out.evaluation.policies[0]?.actions).toEqual([]);
+      }
+      expect(out.evaluation.complete).toBe(!fixture.incomplete);
+      if (fixture.incomplete) {
+        expect(resource?.unevaluated).toBeGreaterThan(0);
+        expect(resource?.generated).toEqual([]);
+        expect(resource?.mutated).toBe(false);
+      }
     });
   }
 });
