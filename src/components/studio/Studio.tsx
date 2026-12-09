@@ -46,6 +46,7 @@ import type {
 import { cn } from "@/lib/utils";
 import { ACTION_LABEL, OUTCOME_META, OUTCOMES, Panel, Segmented, STATUS_META, TYPE_LABEL } from "./parts";
 import { WorkspaceFiles } from "./WorkspaceFiles";
+import { RequireLabelsDemo } from "./RequireLabelsDemo";
 import type { RevealLineRequest } from "./YamlEditor";
 
 const ClusterMap = lazy(() => import("@/components/scene/ClusterMap"));
@@ -147,6 +148,9 @@ export function Studio({ lang, onLang }: Props) {
   const importContents = useRef(new Map<string, string>());
   const wsInput = useRef<HTMLInputElement>(null);
   const examplesButton = useRef<HTMLButtonElement>(null);
+  const [labelDemoOpen, setLabelDemoOpen] = useState(false);
+  const openingLabelDemo = useRef(false);
+  const labelDemoRunButton = useRef<HTMLButtonElement>(null);
   const [templateNotice, setTemplateNotice] = useState<{ kind: "added" | "undone"; count: number } | { kind: "duplicate" } | null>(null);
   const [lastTemplateAdditions, setLastTemplateAdditions] = useState<readonly WorkspaceEntry[]>([]);
   const latestFiles = useRef(files);
@@ -702,7 +706,18 @@ export function Studio({ lang, onLang }: Props) {
                         <ChevronDown className="hidden size-3 opacity-70 sm:block" />
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-72 max-w-[calc(100vw-2rem)]">
+                    <DropdownMenuContent
+                      align="end"
+                      className="w-72 max-w-[calc(100vw-2rem)]"
+                      onCloseAutoFocus={(event) => {
+                        if (!openingLabelDemo.current) return;
+                        openingLabelDemo.current = false;
+                        if (labelDemoRunButton.current) {
+                          event.preventDefault();
+                          labelDemoRunButton.current.focus();
+                        }
+                      }}
+                    >
                       <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
                         {t("addExampleHint")}
                       </DropdownMenuLabel>
@@ -718,6 +733,18 @@ export function Studio({ lang, onLang }: Props) {
                           </DropdownMenuItem>
                         );
                       })}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        aria-controls={labelDemoOpen ? "require-labels-demo" : undefined}
+                        aria-expanded={labelDemoOpen}
+                        onSelect={() => {
+                          openingLabelDemo.current = true;
+                          setLabelDemoOpen(true);
+                        }}
+                        className="text-xs"
+                      >
+                        {t("labelDemoTitle")}: <code>require-labels</code>
+                      </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuLabel>{t("templatePacks")}</DropdownMenuLabel>
                       <div className="px-2 pb-1 text-xs text-muted-foreground">{t("packCreateOnly")}</div>
@@ -772,6 +799,16 @@ export function Studio({ lang, onLang }: Props) {
                     })}
                   </ul>
                 </div>
+              )}
+              {labelDemoOpen && (
+                <RequireLabelsDemo
+                  lang={lang}
+                  runButton={labelDemoRunButton}
+                  onClose={() => {
+                    setLabelDemoOpen(false);
+                    examplesButton.current?.focus();
+                  }}
+                />
               )}
               {sampleWorkspace && (
                 <p className="border-b bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
