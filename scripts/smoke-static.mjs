@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 // Exercise the built site, not the development server. The caller serves dist/client.
 const origin = "http://127.0.0.1:4173";
-const chrome = spawn("google-chrome", ["--headless", "--no-sandbox", "--disable-dev-shm-usage", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--remote-debugging-port=9223", "--user-data-dir=/tmp/policy-builder-chrome", `${origin}/?lang=en`], { stdio: "ignore" });
+const chrome = spawn("google-chrome", ["--headless", "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-port=9223", "--user-data-dir=/tmp/policy-builder-chrome", `${origin}/?lang=en`], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 try {
   let pages;
@@ -64,7 +64,7 @@ try {
   assert.ok(ready, "Simulator and editor did not render");
   let fitted = false;
   for (let i = 0; i < 20; i++) {
-    fitted = await evaluate('!!document.querySelector("[data-scene-fitted]")');
+    fitted = await evaluate('!!document.querySelector("[data-map-fitted]")');
     if (fitted) break;
     await sleep(250);
   }
@@ -84,12 +84,12 @@ try {
   assert.ok(await evaluate(`document.querySelector('[data-testid="save-state"]').textContent.trim() === 'Applied'`), "Save & run did not apply the draft");
   assert.ok(await evaluate('!!document.querySelector("[data-testid=score-value]")'), "Simulation did not render after Save & run");
   // Clicking a map tile must open its details table without moving the view.
-  const viewBefore = await evaluate(`document.querySelector('[data-scene-fitted] svg').getAttribute('viewBox')`);
+  const viewBefore = await evaluate(`document.querySelector('[data-map-fitted] svg').getAttribute('viewBox')`);
   await evaluate(`document.querySelector('[data-id]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
   await sleep(300);
-  assert.ok(await evaluate(`!!document.querySelector('[data-scene-fitted] [role=dialog]')`), "Clicking a map tile did not open its details");
-  assert.equal(await evaluate(`document.querySelector('[data-scene-fitted] svg').getAttribute('viewBox')`), viewBefore, "Clicking a map tile moved the view");
-  await evaluate(`document.querySelector('[data-scene-fitted] [role=dialog] button').click()`);
+  assert.ok(await evaluate(`!!document.querySelector('[data-map-fitted] [role=dialog]')`), "Clicking a map tile did not open its details");
+  assert.equal(await evaluate(`document.querySelector('[data-map-fitted] svg').getAttribute('viewBox')`), viewBefore, "Clicking a map tile moved the view");
+  await evaluate(`document.querySelector('[data-map-fitted] [role=dialog] button').click()`);
   await sleep(200);
   // Search and filters must update both the list and the visible match count.
   await evaluate(`(() => { const input = document.querySelector('[aria-label="Search resources"]'); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; setter.call(input, "net-debug"); input.dispatchEvent(new Event("input", { bubbles: true })); })()`);

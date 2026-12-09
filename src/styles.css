@@ -11,7 +11,7 @@
 
 /*
  * Design system: a drafting-paper look. Warm paper surfaces, ink text, one blueprint blue,
- * and six status colors that mean the same thing everywhere (panels and the 3D scene):
+ * and six status colors that mean the same thing everywhere (panels and the SVG map):
  * allow = compliant, audit = reported, warn = warned, block = rejected, unknown = not evaluated,
  * idle = out of scope, plus mutate, generate and verify.
  * All colors are oklch. To add a color: define it in :root, register it in @theme inline.

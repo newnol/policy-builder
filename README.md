@@ -4,7 +4,7 @@
 
 # Policy Builder
 
-A static, browser-based workspace for writing and exploring Kubernetes policies. No cluster connection or kubeconfig is required. The current implementation focuses on **Kyverno**, with YAML editing and a 3D cluster simulation. Evaluation is a simulation and may not cover every Kyverno feature; unsupported behavior is reported rather than treated as a pass.
+A static, browser-based workspace for writing and exploring Kubernetes policies. No cluster connection or kubeconfig is required. The current implementation focuses on **Kyverno**, with YAML editing and an interactive 2D map of simulated outcomes. Evaluation is a simulation and may not cover every Kyverno feature; unsupported behavior is reported rather than treated as a pass.
 
 ## Run locally
 
@@ -30,3 +30,5 @@ The production site is a static SPA. Policy evaluation runs in the browser witho
 ## License
 
 [MIT](LICENSE).
+
+The offline policy packs include Apache-2.0 YAML and adapted example resources from [The Kyverno Authors' policy library](https://github.com/kyverno/policies/tree/39ad3cebdfcd9da4cd8129f36ae9b0f4016d5d27). See the [license](public/licenses/kyverno-policies-Apache-2.0.txt) and [tested pack coverage and limitations](docs/supported-behavior.md#pinned-offline-template-packs).

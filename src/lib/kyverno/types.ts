@@ -3,7 +3,7 @@ export type L = Record<Lang, string>;
 export type RuleType = "validate" | "mutate" | "generate" | "verifyImages";
 /** What happens to a violating request: rejected, admitted and reported, or admitted with a warning. */
 export type Action = "Enforce" | "Audit" | "Warn";
-export type RuleStatus = "pass" | "fail" | "mutated" | "generated" | "error";
+export type RuleStatus = "pass" | "fail" | "mutated" | "generated" | "skipped" | "error";
 export type Outcome = "blocked" | "audited" | "warned" | "passed" | "unknown" | "unmatched";
 export type Obj = Record<string, unknown>;
 

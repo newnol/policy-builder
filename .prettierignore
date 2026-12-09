@@ -6,3 +6,6 @@ pnpm-lock.yaml
 package-lock.json
 bun.lock
 routeTree.gen.ts
+
+# Vendored Apache-2.0 policy bytes stay identical to upstream.
+src/lib/kyverno/packs/vendor

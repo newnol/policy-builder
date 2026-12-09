@@ -195,8 +195,8 @@ spec:
               kinds: [Pod]
       context:
         - name: example
-          variable:
-            value: example
+          apiCall:
+            urlPath: /api/v1/nodes
       validate:
         message: example
         pattern:
@@ -224,8 +224,8 @@ spec:
               kinds: [Pod]
       context:
         - name: example
-          variable:
-            value: example
+          apiCall:
+            urlPath: /api/v1/nodes
       validate:
         message: example
         pattern:
@@ -257,8 +257,8 @@ spec:
               kinds: [Pod]
       context:
         - name: example
-          variable:
-            value: example
+          apiCall:
+            urlPath: /api/v1/nodes
       validate:
         message: example
         pattern:
@@ -870,8 +870,8 @@ spec:
               kinds: [Pod]
       context:
         - name: c
-          variable:
-            value: v
+          apiCall:
+            urlPath: /api/v1/nodes
       validate:
         message: m
         pattern:
@@ -935,7 +935,7 @@ spec:
 });
 
 describe("Unsupported constructs stay visible as errors", () => {
-  it("patterns containing {{ variables }} are reported as not simulated", () => {
+  it("patterns requiring unavailable admission data are reported as not simulated", () => {
     const e = run(`apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
@@ -953,7 +953,7 @@ spec:
         pattern:
           metadata:
             labels:
-              team: "{{request.object.metadata.name}}"
+              team: "{{request.userInfo.username}}"
 `);
     expect(outcome(e, "Pod/shop/cart")).toBe("unknown");
     expect(e.complete).toBe(false);

@@ -17,7 +17,7 @@ skills, scoped to this repo's stack.
   classes and existing tokens; do not add custom CSS files or inline styles.
 - shadcn/ui components from `src/components/ui/` (Radix primitives). Reuse
   them before building a new primitive.
-- CodeMirror for the YAML editor; heavy browser-only modules (scene, editor)
+- CodeMirror for the YAML editor; heavy browser-only modules (map, editor)
   load via `React.lazy`.
 - Package manager: `bun` (`bun run dev`, `bun run test`, `bun run lint`,
   `bun run build`). Do not add a dependency unless the repo already uses it.
@@ -26,8 +26,8 @@ skills, scoped to this repo's stack.
 
 - One component per file; export the props interface named
   `[ComponentName]Props`; default-export the component.
-- Keep Kyverno logic in `src/lib/kyverno/` as plain TypeScript with no React
-  or three.js imports, so it stays unit-testable.
+- Keep Kyverno logic in `src/lib/kyverno/` as plain TypeScript with no UI
+  dependencies, so it stays unit-testable.
 - Keep components small; lift state only as high as needed. Prefer composition
   over prop drilling.
 - No `any`; handle loading, empty, and error states explicitly.

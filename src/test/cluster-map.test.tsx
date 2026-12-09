@@ -315,7 +315,7 @@ describe("ClusterMap fit state", () => {
   it("marks the root as fitted once mounted", () => {
     const { container } = renderMap();
 
-    expect(container.firstElementChild).toHaveAttribute("data-scene-fitted");
+    expect(container.firstElementChild).toHaveAttribute("data-map-fitted");
   });
 });
 

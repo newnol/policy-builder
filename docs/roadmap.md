@@ -11,14 +11,14 @@ Policy Builder helps engineers author, test, and understand how Kubernetes polic
 Three architectural pillars differentiate the project:
 
 1. **Zero-trust privacy by design:** Manifests and policies stay in browser memory; secrets' `data` values are never rendered or transmitted, enforced by automated Chromium network-exfiltration tests in CI.
-2. **Spatial impact + direct YAML traceability:** A 3D overview coupled with searchable tables and line-accurate editor jumps makes blocked, mutated, and generated resources legible at a glance.
+2. **Spatial impact + direct YAML traceability:** A 2D map coupled with searchable tables and line-accurate editor jumps makes blocked, mutated, and generated resources legible at a glance.
 3. **Honest simulation semantics:** Unsupported policy features never silently pass — every rule gap surfaces explicitly as an unsimulated error with an incomplete-evaluation banner.
 
 ## What exists today
 
 - **Multi-file browser workspace:** Vertical `Policy`, `Resources`, and `Context` file-tab sidebar (`WorkspaceFiles`), local YAML/folder import with a pre-apply review panel, non-destructive built-in example policy insertion (`examples/<id>.yaml`), per-file and per-policy toggles, inline rename/dirty-delete guards, and versioned `.json` workspace export/import.
 - **Streamlined Studio UI:** Single focused workspace layout (without separate Learn/Expert mode toggles), collapsible YAML editor preserving unsaved drafts, draggable split-pane resizer on desktop, stacked mobile layout, interactive outcome filter pills, and full Vietnamese / English localization.
-- **3D & accessible cluster explorer:** Grouping by namespace or `spec.nodeName`, search and filters (group, kind, outcome, flagged-only), auto-fit overview camera, jump-to-YAML for both resources and policy rules, deterministic local workload icons, aggregation for >200 visible resources, and full list/details parity when WebGL is unavailable.
+- **Accessible SVG cluster map:** Grouping by namespace or `spec.nodeName`, search and filters (group, kind, outcome, flagged-only), auto-fit view, jump-to-YAML for both resources and policy rules, deterministic local workload icons, aggregation for >200 visible resources, and keyboard-accessible tiles alongside the resource list.
 - **Local Kyverno engine behind an adapter contract:** Supports `kyverno.io/v1` (`validate`, `mutate`, `generate`, `verifyImages`, controller pod template autogen) and `policies.kyverno.io/v1` (`ValidatingPolicy` CEL) via `src/lib/engines/`, ordered per-resource rule traces, before/after mutation YAML diffs, input-size and stale-run guards, and automated Vitest + Chromium smoke CI.
 
 A simulated outcome is not an observed event or proof of a live cluster's state. Terms such as "flagged" refer to simulated `blocked`, `audited`, `warned`, or `unknown` outcomes.
@@ -26,11 +26,11 @@ A simulated outcome is not an observed event or proof of a live cluster's state.
 ## Product principles
 
 1. Make the overall situation legible first, then provide details on demand.
-2. Preserve drafts, selected resources, and camera context while users navigate.
+2. Preserve drafts, selected resources, and map position and zoom while users navigate.
 3. Show unknown and unsupported semantics explicitly; never silently mark them as passing.
-4. Keep evaluation and layout logic independent of the UI and 3D renderer.
+4. Keep evaluation and layout logic independent of the UI renderer.
 5. Avoid requiring cluster credentials or sending pasted YAML to an external service.
-6. Provide a usable list and keyboard controls alongside the 3D view; color alone must not convey outcome.
+6. Provide a usable list and keyboard controls alongside the map; color alone must not convey outcome.
 
 ---
 
@@ -40,15 +40,15 @@ A simulated outcome is not an observed event or proof of a live cluster's state.
 
 - [x] Collapsible editor preserving drafts, cursor/selection readiness, and unsaved indicators (`#3`, PRs #37–#39).
 - [x] Draggable split-pane editor width on desktop with double-click reset and stacked mobile layout (PR #39).
-- [x] Predictable pan, zoom, orbit, auto-fit overview camera, and Fit View reset without resetting on selection (PR #37).
+- [x] Pan, zoom, auto-fit, and Fit View reset without resetting on tile selection (PRs #37, #51).
 - [x] Multi-file workspace (`Policy` / `Resources` / `Context`), folder import review, jump-to-YAML on rules and resources, per-policy toggles, and versioned JSON export/import (PRs #24, #31, #33, #34, #37, #38, #40).
 - [ ] Complete a hands-on accessibility & usability pass across desktop, mobile, empty, invalid YAML, and dense-cluster flows (`#2`).
 
 ### Milestone 2 — Large-cluster overview (`#14`, `#15`)
 
-- [x] Deterministic synthetic 1,000-resource fixtures (`src/test/fixtures/large-cluster.ts`), search/filters, flagged-only view, >200 group aggregation, and WebGL-free fallback (PRs #30, #35).
+- [x] Deterministic synthetic 1,000-resource fixtures (`src/test/fixtures/large-cluster.ts`), search/filters, flagged-only view, >200 group aggregation, and an SVG map that does not require WebGL (PRs #30, #35, #51).
 - [ ] Run real YAML parsing and evaluation in a Web Worker with cancellation so large GitOps folders never block typing (`#14`).
-- [ ] Capture repeatable real-browser FPS, frame-time, and memory benchmarks and optimize 3D rendering bottlenecks (`#15`).
+- [ ] Capture repeatable real-browser FPS, frame-time, and memory benchmarks and optimize measured map-rendering bottlenecks (`#15`).
 
 ### Milestone 3 — Nodes and workload topology (`#16`)
 
@@ -61,7 +61,7 @@ A simulated outcome is not an observed event or proof of a live cluster's state.
 
 ### Milestone 5 — Policy engines & Kyverno accuracy (`#12`, `#18`)
 
-- [x] Versioned `EngineAdapter` contract in `src/lib/engines/` wrapping Kyverno without UI/3D coupling (`#18`, PR #32).
+- [x] Versioned `EngineAdapter` contract in `src/lib/engines/` wrapping Kyverno without UI coupling (`#18`, PR #32).
 - [x] Versioned upstream-parity fixture matrix for Kyverno v1 & CEL `ValidatingPolicy` and before/after mutation diffs (`#8`, `#12`, PRs #26, #29).
 - [ ] Add a second policy technology adapter validated against upstream fixtures (`#18`).
 
@@ -74,7 +74,7 @@ A simulated outcome is not an observed event or proof of a live cluster's state.
 **Goal:** Make multi-hundred-resource GitOps repositories feel instant, accessible, and safe against accidental tab reloads without compromising zero-trust privacy.
 
 - **Off-main-thread engine (`#14`):** Move YAML parsing, matching, and layout computation into a Web Worker tied to `RunCoordinator` so edits stay responsive at 60 fps while large folders re-evaluate.
-- **Measured 3D optimization (`#15`):** Benchmark 100 / 500 / 1,000-resource fixtures in Chromium; replace repetitive per-mesh draw calls with `THREE.InstancedMesh` / shared geometries and tuned label budgeting based on profile data.
+- **Map performance (`#15`):** Benchmark 100 / 500 / 1,000-resource fixtures in Chromium, measuring frame time and interaction latency before tuning SVG rendering or labels.
 - **End-to-end UX & a11y audit (`#2`):** Walk desktop, narrow mobile (`390px`), screen-reader, and keyboard-only journeys; file and resolve contrast, focus-trap, or announcement gaps.
 - **Strict TypeScript CI gate:** Resolve the remaining pre-existing type errors in `resource-location.ts`, `workload-icon.ts`, and `cluster-layout.test.ts` so `bunx tsc --noEmit` passes cleanly in CI with 0 errors.
 - **Opt-in local draft recovery:** Keep in-memory ephemerality as the strict privacy default (`docs/local-data.md`), while offering an explicit user-enabled toggle for IndexedDB draft persistence (and optional File System Access API local directory sync on supported Chromium browsers) with a one-click wipe.
@@ -85,7 +85,7 @@ A simulated outcome is not an observed event or proof of a live cluster's state.
 
 **Goal:** Help users write stronger policies and preview policy changes before rolling them out.
 
-- **What-If impact diff mode:** Pin a baseline policy evaluation and visualize what flips (`+newly blocked`, `-newly compliant`, `severity changed`) in the Compliance Score, resource list, and 3D scene when tweaking rules or adding a new policy file.
+- **What-If impact diff mode:** Pin a baseline policy evaluation and visualize what flips (`+newly blocked`, `-newly compliant`, `severity changed`) in the Compliance Score, resource list, and cluster map when tweaking rules or adding a new policy file.
 - **Guided Rule Composer:** Add structured, non-destructive form builders that generate clean Kyverno YAML (`ClusterPolicy` and `ValidatingPolicy` CEL) for common controls (PSS profiles, allowed registries / digest enforcement, required metadata labels, resource requests/limits), with YAML remaining editable as the source of truth.
 - **Remediation suggestions:** Pair blocked and audited rule results with concrete YAML fix snippets (`spec.containers[].securityContext`, missing labels, tag replacements) so developers know how to pass the check.
 - **Higher Kyverno coverage:** Close high-frequency gaps tracked in [supported behavior](supported-behavior.md) — `mutate.patchesJson6902`, `foreach` loops in `validate` and `mutate`, rule `preconditions` / `deny.conditions`, `validate.podSecurity` subrules, and `MutatingPolicy` (CEL).
@@ -109,7 +109,7 @@ A simulated outcome is not an observed event or proof of a live cluster's state.
 - **`kyverno test` CI bundle export:** Generate a downloadable archive (`kyverno-test.yaml`, policies, resources, values, expected results) so users can drop simulated checks directly into GitHub Actions or GitLab CI.
 - **Compliance & PR report export:** Copy or download a Markdown summary for pull requests, a CSV resource matrix, or `PolicyReport` JSON locally.
 - **Smarter GitOps repository import:** Automatically recognize and skip non-manifest files (`Chart.yaml`, `values.yaml`, `kustomization.yaml`) during folder import and smoothly unwrap `kind: List` snapshots (such as `kubectl get -A -o yaml` exports).
-- **Richer platform icons & topology overlays:** Expand the local workload icon catalog for common CNCF infrastructure (Flux, Argo CD, Kyverno, Ingress-NGINX, Cert-Manager, Prometheus), add per-resource icon overrides without mutating YAML, and explore opt-in 3D overlays (`NetworkPolicy` isolation arcs, PSS compliance heatmaps).
+- **Richer platform icons & topology overlays:** Expand the local workload icon catalog for common CNCF infrastructure (Flux, Argo CD, Kyverno, Ingress-NGINX, Cert-Manager, Prometheus), add per-resource icon overrides without mutating YAML, and explore opt-in map overlays (`NetworkPolicy` isolation arcs, PSS compliance heatmaps).
 
 ---
 
@@ -123,9 +123,9 @@ The product is a static, browser-based policy workbench. Direct cluster connecti
 | --- | --- | --- | --- | --- |
 | Now (P0) | Desktop, mobile & keyboard UX/a11y audit | `#2` | None | Verified desktop/mobile/keyboard walkthrough findings filed and resolved. |
 | Now (P1) | Web Worker evaluation & cancellation | `#14` | None | Large workspace evaluation runs off the main thread with stale cancellation tests. |
-| Now (P1) | Real-browser 3D benchmarks & instancing | `#15` | `#2` | Documented 100/500/1,000-resource FPS baseline + measured 3D optimizations. |
+| Now (P1) | Real-browser map benchmarks | `#15` | `#2` | Documented 100/500/1,000-resource FPS baseline + measured map optimizations. |
 | Now (P1) | Strict `tsc --noEmit` CI enforcement | — | None | 0 errors across the repo; `tsc --noEmit` added as a required CI step. |
-| Next (P1) | What-If baseline diff & remediation hints | — | — | Diff score + 3D/list delta badges + suggested YAML patches for failures. |
+| Next (P1) | What-If baseline diff & remediation hints | — | — | Diff score + map/list delta badges + suggested YAML patches for failures. |
 | Next (P1) | Guided Kyverno Rule Composer + `foreach` / `patchesJson6902` | — | — | Visual rule builder outputting valid YAML + expanded Kyverno matrix tests. |
 | Mid (P2) | Native `ValidatingAdmissionPolicy` (CEL) adapter | `#18` | `EngineAdapter` | Second real adapter running alongside Kyverno with upstream CEL fixtures. |
 | Later (P2/P3) | `kyverno test` bundle & PR report export | — | — | Deterministic CLI-ready `kyverno-test.yaml` archive & Markdown/CSV export. |

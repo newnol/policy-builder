@@ -1,0 +1,25 @@
+# Adapted from https://github.com/kyverno/policies/blob/39ad3cebdfcd9da4cd8129f36ae9b0f4016d5d27/pod-security-vpol/baseline/disallow-capabilities/.kyverno-test/resource.yaml
+# License: Apache-2.0 (The Kyverno Authors). For simulation only.
+# Upstream pass fixture: goodpod01 (Pod); renamed for workspace identity.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: disallow-capabilities-compliant
+spec:
+  containers:
+  - name: container01
+    image: dummyimagename
+---
+# Upstream fail fixture: badpod01 (Pod); renamed for workspace identity.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: disallow-capabilities-violating
+spec:
+  containers:
+  - name: container01
+    image: dummyimagename
+    securityContext:
+      capabilities:
+        add:
+        - NET_RAW

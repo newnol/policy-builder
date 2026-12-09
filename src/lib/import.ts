@@ -23,6 +23,8 @@ const POLICY_KINDS = new Set([
   "ValidatingPolicy",
   "NamespacedValidatingPolicy",
   "ValidatingAdmissionPolicy",
+  "ValidatingAdmissionPolicyBinding",
+  "PolicyException",
 ]);
 
 function docKinds(contents: unknown): string[] {

@@ -31,6 +31,8 @@ import {
 import { parseWorkspace, serializeWorkspace } from "@/lib/workspace-file";
 import { checkInputSize, RunCoordinator } from "@/lib/run-coordinator";
 import { SAMPLE_CONTEXT, SAMPLE_RESOURCES, TEMPLATES } from "@/lib/kyverno/samples";
+import { TEMPLATE_PACKS, insertTemplatePack } from "@/lib/kyverno/packs";
+import type { TemplatePack } from "@/lib/kyverno/samples";
 import type {
   EngineError,
   EngineInput,
@@ -281,6 +283,18 @@ export function Studio({ lang, onLang }: Props) {
     setActivePaths((prev) => ({ ...prev, policy: res.path }));
     setExplorerOpen(true);
     applyFiles(res.entries, disabledPolicies);
+  };
+
+  const addPack = (pack: TemplatePack) => {
+    const { entries, additions } = insertTemplatePack(latestFiles.current, pack);
+    if (!additions.length) return;
+    const first = additions.find((entry) => entry.role === "policy") ?? additions[0]!;
+    setFiles(entries);
+    setTab(first.role);
+    setActivePaths((prev) => ({ ...prev, [first.role]: first.path }));
+    setExplorerOpen(true);
+    // Never implicitly apply unrelated edits when adding a pack to a dirty workspace.
+    if (!isWorkspaceDirty(latestFiles.current, appliedFiles)) applyFiles(entries, disabledPolicies);
   };
 
   const addFileInTab = () => {
@@ -564,6 +578,15 @@ export function Studio({ lang, onLang }: Props) {
                           </DropdownMenuItem>
                         );
                       })}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel>{t("templatePacks")}</DropdownMenuLabel>
+                      <div className="px-2 pb-1 text-xs text-muted-foreground">{t("packCreateOnly")}</div>
+                      {TEMPLATE_PACKS.map((pack) => (
+                        <DropdownMenuItem key={pack.id} data-testid={`pack-${pack.id}`} onSelect={() => addPack(pack)} className="flex-col items-start gap-0.5">
+                          <span className="font-medium">{pack.title[lang]}</span>
+                          <span className="text-xs text-muted-foreground">{pack.desc[lang]}</span>
+                        </DropdownMenuItem>
+                      ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
                   <Button size="sm" className="h-8" onClick={() => apply(latestFiles.current)}>

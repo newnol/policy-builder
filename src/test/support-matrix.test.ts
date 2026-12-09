@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { runEngine } from "@/lib/kyverno/engine";
+import { PACK_MATRIX } from "./fixtures/pack-matrix";
 import { MATRIX } from "./fixtures/kyverno-matrix";
 
 // Runs every support-matrix fixture through the local engine and checks the
 // expected outcome. Unsupported behavior must surface as an error/unknown
 // verdict and an incomplete run, never as a silent pass.
 describe("Kyverno support matrix fixtures", () => {
-  for (const fixture of MATRIX) {
+  for (const fixture of [...MATRIX, ...PACK_MATRIX]) {
     it(fixture.name, () => {
       const out = runEngine({
         policy: fixture.policy,

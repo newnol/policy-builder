@@ -1,0 +1,2 @@
+# Keep exact whitespace of vendored upstream policies.
+src/lib/kyverno/packs/vendor/**/*.yaml -whitespace
