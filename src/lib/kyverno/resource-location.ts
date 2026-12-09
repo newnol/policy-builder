@@ -1,4 +1,4 @@
-import { isMap, isSeq, parseAllDocuments } from "yaml";
+import { isMap, isScalar, isSeq, parseAllDocuments, type YAMLMap } from "yaml";
 import type { ResourceResult } from "./types";
 
 type ResourceIdentity = Pick<ResourceResult, "kind" | "name" | "namespace">;
@@ -36,9 +36,10 @@ export function findResourceOffset(text: string, resource: ResourceIdentity): nu
   try {
     for (const doc of parseAllDocuments(text)) {
       if (doc.errors.length || !isMap(doc.contents)) continue;
-      const root = doc.contents;
+      const root: YAMLMap = doc.contents;
       const items = root.get("items", true);
-      const nodes = root.get("kind") === "List" && isSeq(items) ? items.items : [root];
+      const kind = root.get("kind", true);
+      const nodes = isScalar(kind) && kind.value === "List" && isSeq(items) ? items.items : [root];
       for (const node of nodes) {
         if (!isMap(node)) continue;
         const metadata = node.get("metadata", true);

@@ -9,7 +9,8 @@ export function workloadIcon(labels: Record<string, string>, images: string[]): 
   const label = labels["app.kubernetes.io/name"];
   const labelMatch = label ? detect(label) : null;
   const imageMatches = images.map((image) => {
-    const name = image.split("@")[0].split("/").pop()?.split(":")[0] ?? "";
+    const [reference = ""] = image.split("@", 1);
+    const name = reference.split("/").pop()?.split(":")[0] ?? "";
     return detect(name);
   });
   const imageKinds = new Set(imageMatches.filter((x): x is WorkloadIcon => x !== null));
@@ -18,8 +19,9 @@ export function workloadIcon(labels: Record<string, string>, images: string[]): 
   }
   if (labelMatch) return { icon: labelMatch, evidence: `app.kubernetes.io/name=${label}` };
   // Unrecognized sidecars make a multi-container workload ambiguous rather than guess.
-  if (images.length && imageMatches.every(Boolean) && imageKinds.size === 1) {
-    return { icon: [...imageKinds][0], evidence: `image: ${images.join(", ")}` };
+  const [imageKind] = imageKinds;
+  if (imageKind && imageMatches.every(Boolean)) {
+    return { icon: imageKind, evidence: `image: ${images.join(", ")}` };
   }
   return { icon: "generic", evidence: "unknown" };
 }
