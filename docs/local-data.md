@@ -16,7 +16,7 @@ The production site is served as static files (see [deployment](deployment.md)).
 
 ## Secrets
 
-If you paste a Kubernetes `Secret`, its metadata (name, namespace, keys) can be used for matching, but its `data`/`stringData` values are never displayed in result previews, the 3D scene, or exported simulation output. Keep real secret values out of pasted manifests anyway: the draft exists in browser memory and in your clipboard while you work.
+If you paste a Kubernetes `Secret`, its metadata (name, namespace, keys) can be used for matching, but its `data`/`stringData` values are never displayed in result previews, the cluster map, or exported simulation output. Keep real secret values out of pasted manifests anyway: the draft exists in browser memory and in your clipboard while you work.
 
 ## Clearing your workspace
 

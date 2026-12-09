@@ -1,27 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { layoutCluster, layoutMap, TILE_H, TILE_W } from "@/lib/kyverno/layout";
+import { layoutMap, TILE_H, TILE_W } from "@/lib/kyverno/layout";
 import type { ResourceResult } from "@/lib/kyverno/types";
 
 const pod = (name: string, nodeName = ""): ResourceResult => ({ id: `Pod/default/${name}`, kind: "Pod", name, namespace: "default", nodeName, images: [], outcome: "passed", knownOutcome: "passed", unevaluated: 0, viaTemplate: false, nodeMissing: false, mutated: false, generated: [], results: [] });
-
-describe("cluster grouping", () => {
-  it("groups by provided node and separates unscheduled pods", () => {
-    const layout = layoutCluster([pod("a", "node-a"), pod("b"), pod("c", "node-a")], "node");
-    expect(layout.platforms.find((p) => p.name === "node-a")?.slots).toHaveLength(2);
-    expect(layout.platforms.find((p) => p.name === "__unscheduled__")?.slots).toHaveLength(1);
-  });
-  it("defaults to namespace grouping", () => {
-    expect(layoutCluster([pod("a", "node-a")]).platforms[0].name).toBe("default");
-  });
-});
-
-it("keeps every resource in a deterministic large cluster layout", async () => {
-  const { makeCluster } = await import("./fixtures/large-cluster");
-  const resources = makeCluster(1000);
-  const first = layoutCluster(resources, "node");
-  expect(first.platforms.flatMap((p) => p.slots)).toHaveLength(1000);
-  expect(layoutCluster(resources, "node")).toEqual(first);
-});
 
 describe("2D map layout", () => {
   const inside = (outer: { x: number; y: number; w: number; h: number }, x: number, y: number, w: number, h: number) =>
@@ -106,6 +87,15 @@ describe("2D map layout", () => {
         expect(overlaps(tiles[a]!, tiles[b]!)).toBe(false);
       }
     }
+  });
+
+  it("preserves all 1,000 resource IDs in deterministic node aggregate cards", async () => {
+    const { makeCluster } = await import("./fixtures/large-cluster");
+    const resources = makeCluster(1000);
+    const map = layoutMap(resources, "node");
+    expect(map.groups.flatMap((g) => g.memberIds).sort()).toEqual(resources.map((r) => r.id).sort());
+    expect(map.groups.every((g) => g.slots.length === 0)).toBe(true);
+    expect(layoutMap(resources, "node")).toEqual(map);
   });
 
   it("lays out deterministically", async () => {

@@ -8,9 +8,9 @@ interface StudioSearch {
 
 const toSearch = (lang: Lang): StudioSearch => (lang === "en" ? { lang: "en" } : {});
 
-const TITLE = "Kyverno Policy Studio — viết policy, xem cluster 3D";
+const TITLE = "Kyverno Policy Studio — viết policy, xem bản đồ cluster";
 const DESCRIPTION =
-  "Dán hoặc viết Kyverno policy (ClusterPolicy, ValidatingPolicy với CEL), lưu và xem trong cluster 3D tài nguyên nào bị chặn, bị ghi nhận, kèm điểm tuân thủ.";
+  "Dán hoặc viết Kyverno policy (ClusterPolicy, ValidatingPolicy với CEL), lưu và xem tài nguyên bị chặn hay ghi nhận trên bản đồ 2D, kèm điểm tuân thủ.";
 
 export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>): StudioSearch =>

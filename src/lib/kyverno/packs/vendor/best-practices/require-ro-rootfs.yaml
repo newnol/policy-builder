@@ -1,0 +1,45 @@
+# Source: https://github.com/kyverno/policies/blob/39ad3cebdfcd9da4cd8129f36ae9b0f4016d5d27/best-practices-vpol/require-ro-rootfs/require-ro-rootfs.yaml
+# License: Apache-2.0 (The Kyverno Authors). Policy bytes below are unmodified.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  annotations:
+    policies.kyverno.io/minversion: 1.19.1
+    policies.kyverno.io/category: Pod Security Standards
+    policies.kyverno.io/description: >-
+      Containers must have a read-only root filesystem to prevent unauthorized
+      modifications. This policy ensures readOnlyRootFilesystem is set to true
+      in the securityContext of all containers.
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/title: Require Read-Only Root Filesystem
+  name: require-ro-rootfs
+spec:
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - ''
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pods
+  validationActions:
+    - Audit
+  validations:
+    - expression: >-
+        variables.allContainers.all(container, (has(exceptions.allowedImages) && container.image in exceptions.allowedImages) ||
+        (has(container.securityContext) &&
+        has(container.securityContext.readOnlyRootFilesystem) &&
+        container.securityContext.readOnlyRootFilesystem == true))
+      message: Root filesystem must be read-only.
+  variables:
+    - expression: >-
+        object.spec.containers + object.spec.?initContainers.orValue([]) +
+        object.spec.?ephemeralContainers.orValue([])
+      name: allContainers

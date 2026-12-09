@@ -97,6 +97,7 @@ function asPolicy(res: ResourceResult, policy: string): ResourceResult | null {
   else if (failed("Audit")) outcome = "audited";
   else if (failed("Warn")) outcome = "warned";
   else if (rs.some((r) => r.status === "error")) outcome = "unknown";
+  else if (rs.every(r => r.status === "skipped")) outcome = "unmatched";
   return {
     ...res,
     outcome,
@@ -120,6 +121,7 @@ function ruleLook(r: RuleResult): { icon: LucideIcon; ink: string } {
     if (r.action === "Audit") return { icon: Flag, ink: LOOK.audited.text };
     return { icon: TriangleAlert, ink: LOOK.warned.text };
   }
+  if (r.status === "skipped") return { icon: Minus, ink: LOOK.unmatched.text };
   if (r.status === "error") return { icon: CircleHelp, ink: LOOK.unknown.text };
   if (r.status === "mutated") return { icon: Pencil, ink: "text-mutate-ink" };
   if (r.status === "generated") return { icon: Plus, ink: "text-generate-ink" };
@@ -435,7 +437,7 @@ function Details({
   const o = res.outcome;
   const meta = OUTCOME_META[o];
   const OutcomeIcon = LOOK[o].icon;
-  const order: Record<RuleResult["status"], number> = { fail: 0, error: 1, mutated: 2, generated: 2, pass: 3 };
+  const order: Record<RuleResult["status"], number> = { fail: 0, error: 1, mutated: 2, generated: 2, pass: 3, skipped: 4 };
   const sorted = [...res.results].sort((a, b) => order[a.status] - order[b.status]);
   const rows = showPass ? sorted : sorted.filter((r) => r.status !== "pass");
   const hidden = sorted.length - rows.length;
@@ -795,7 +797,7 @@ export default function ClusterMap({
     <div
       ref={rootRef}
       className="relative h-full w-full overflow-hidden bg-scene"
-      data-scene-fitted={fitted ? "" : undefined}
+      data-map-fitted={fitted ? "" : undefined}
       onKeyDownCapture={() => {
         lastInputRef.current = "keyboard";
       }}

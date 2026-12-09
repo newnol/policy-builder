@@ -229,14 +229,14 @@ spec:
   ...["preconditions", "context", "celPreconditions"].flatMap((guard) => {
     const value =
       guard === "preconditions"
-        ? { all: [{ key: "true", operator: "Equals", value: "false" }] }
+        ? { all: [{ key: "{{request.oldObject}}", operator: "Equals", value: "false" }] }
         : guard === "context"
-          ? [{ name: "team", variable: { value: "platform" } }]
+          ? [{ name: "team", apiCall: { urlPath: "/api/v1/nodes" } }]
           : [{ name: "check", expression: "false" }];
     return [
-      unknown(`generate-${guard}-is-not-simulated`, policyFor({ generate, [guard]: value }), guard),
+      unknown(`generate-unavailable-${guard}-is-not-simulated`, policyFor({ generate, [guard]: value }), guard),
       unknown(
-        `verify-images-${guard}-is-not-simulated`,
+        `verify-images-unavailable-${guard}-is-not-simulated`,
         policyFor({ verifyImages, [guard]: value }),
         guard,
       ),
@@ -328,18 +328,14 @@ spec:
     policyFor({ validate: validatePod }, { applyRules: "One" }),
     "applyRules",
   ),
-  unknown(
-    "native-policy-without-binding-is-not-simulated",
-    nativePolicy,
-    "ValidatingAdmissionPolicyBinding",
-    true,
-  ),
-  unknown(
-    "native-policy-with-binding-is-not-simulated",
-    `${nativePolicy}---\n${nativeBinding}`,
-    "ValidatingAdmissionPolicyBinding",
-    true,
-  ),
+  {
+    name: "native-policy-without-binding-is-inactive", policy: nativePolicy,
+    resources: POD, outcome: "unmatched",
+  },
+  {
+    name: "native-policy-binding-takes-audit-action", policy: `${nativePolicy}---\n${nativeBinding}`,
+    resources: POD, outcome: "audited", ruleStatus: "fail",
+  },
   {
     name: "native-policy-outside-match-constraints-is-unmatched",
     policy: nativePolicy.replace("- pods", "- services"),
@@ -360,13 +356,24 @@ spec:
     ruleStatus: "fail",
     message: "Missing label on web in shop (CREATE, {{ other }})",
   },
-  unknown(
-    "validate-deny-is-not-simulated",
-    policyFor({
-      validate: {
-        deny: { conditions: { any: [{ key: "subject", operator: "Equals", value: "subject" }] } },
-      },
-    }),
-    "validate.deny",
-  ),
+  ...(["Enforce", "Audit", "Warn"] as const).map((action): MatrixCase => ({
+    name: `literal-deny-condition-matches-${action.toLowerCase()}`,
+    policy: policyFor({ validate: { failureAction: action, deny: {
+      conditions: { any: [{ key: "subject", operator: "Equals", value: "subject" }] },
+    } } }),
+    resources: POD, outcome: action === "Enforce" ? "blocked" : action === "Audit" ? "audited" : "warned",
+    ruleStatus: "fail", message: "deny conditions matched",
+  })),
+  {
+    name: "literal-deny-condition-does-not-match",
+    policy: policyFor({ validate: { deny: { conditions: [
+      { key: "dev", operator: "Equals", value: "prod" },
+    ] } } }),
+    resources: POD, outcome: "passed", ruleStatus: "pass",
+  },
+  unknown("variable-deny-condition-is-not-simulated", policyFor({
+    validate: { deny: { conditions: { any: [
+      { key: "{{ custom.unknown }}", operator: "Equals", value: "subject" },
+    ] } } },
+  }), "validate.deny"),
 ];

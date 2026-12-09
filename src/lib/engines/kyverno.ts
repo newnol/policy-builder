@@ -5,7 +5,7 @@ import type { EngineAdapter } from "./types";
 
 const l = (vi: string, en: string) => ({ vi, en });
 
-const KINDS = new Set(["ClusterPolicy", "Policy", "ValidatingPolicy", "NamespacedValidatingPolicy", "ValidatingAdmissionPolicy"]);
+const KINDS = new Set(["ClusterPolicy", "Policy", "ValidatingPolicy", "NamespacedValidatingPolicy", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "PolicyException"]);
 
 function claimedKinds(policyYaml: string): string[] {
   const kinds: string[] = [];

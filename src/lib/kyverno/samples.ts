@@ -9,6 +9,15 @@ export interface Template {
   yaml: string;
 }
 
+export interface TemplatePack {
+  id: string;
+  title: L;
+  desc: L;
+  source: { url: string; commit: string };
+  files: { path: string; yaml: string }[];
+  resources?: { path: string; yaml: string }[];
+}
+
 export const TEMPLATES: Template[] = [
   {
     id: "pss-capabilities",

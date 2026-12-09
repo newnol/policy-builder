@@ -1,6 +1,6 @@
 ---
 name: ux-ui-first
-description: Use whenever a change affects what a user sees, feels, or can do in the Policy Builder Studio. This repo is a UX/UI-first product: every feature, refactor, or migration (including the planned 3D-to-2D visualization migration) must be judged first by user experience, not by implementation convenience. Triggers on words like "build", "change", "redesign", "migrate", "improve", "UI", "experience", "flow".
+description: Use whenever a change affects what a user sees, feels, or can do in the Policy Builder Studio. This repo is a UX/UI-first product: every feature, refactor, or migration must be judged first by user experience, not by implementation convenience. Triggers on words like "build", "change", "redesign", "migrate", "improve", "UI", "experience", "flow".
 ---
 
 # UX/UI-first

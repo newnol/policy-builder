@@ -89,6 +89,7 @@ export const OUTCOME_META: Record<Outcome, { dot: string; badge: string; text: s
 };
 
 export const STATUS_META: Record<RuleStatus, { badge: string; label: DictKey }> = {
+  skipped: { badge: "bg-muted text-muted-foreground", label: "st_skipped" },
   pass: { badge: "bg-allow/12 text-allow", label: "st_pass" },
   fail: { badge: "bg-block/12 text-block", label: "st_fail" },
   mutated: { badge: "bg-mutate/12 text-mutate", label: "st_mutated" },

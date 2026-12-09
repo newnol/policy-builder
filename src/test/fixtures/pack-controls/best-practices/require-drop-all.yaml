@@ -1,0 +1,43 @@
+# Adapted from https://github.com/kyverno/policies/blob/39ad3cebdfcd9da4cd8129f36ae9b0f4016d5d27/best-practices-vpol/require-drop-all/.kyverno-test/resource.yaml
+# License: Apache-2.0 (The Kyverno Authors). For simulation only.
+# Upstream pass fixture: add-capabilities (Pod); renamed for workspace identity.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: require-drop-all-compliant
+spec:
+  initContainers:
+  - name: init
+    image: gcr.io/google-samples/node-hello:1.0
+    securityContext:
+      capabilities:
+        drop:
+        - ALL
+  containers:
+  - name: add-capabilities
+    image: gcr.io/google-samples/node-hello:1.0
+    securityContext:
+      capabilities:
+        add:
+        - SYS_TIME
+        drop:
+        - ALL
+---
+# Upstream fail fixture: add-capabilities-bad (Pod); renamed for workspace identity.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: require-drop-all-violating
+spec:
+  initContainers:
+  - name: init
+    image: gcr.io/google-samples/node-hello:1.0
+  containers:
+  - name: add-capabilities
+    image: gcr.io/google-samples/node-hello:1.0
+    securityContext:
+      capabilities:
+        add:
+        - SYS_TIME
+        drop:
+        - ALL

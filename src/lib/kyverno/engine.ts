@@ -1,5 +1,9 @@
 import { parseAllDocuments, stringify } from "yaml";
-import { celError, celEval } from "./cel";
+import { attachmentProblem, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams } from "./admission-attachments";
+import { celError, celEval, nativeCelInputError } from "./cel";
+import { evaluateLiteralConditions } from "./deny-conditions";
+import { prepareStaticRule, staticInputs, substituteStatic, UNRESOLVED, type StaticInputs } from "./static-context";
+import { evaluatePodSecurity } from "./pod-security";
 import { glob, invalidSelectorExpression, isObj, matchPattern, matchSelector, strategicMerge } from "./pattern";
 import type {
   Action,
@@ -99,8 +103,11 @@ function imagesOf(o: Obj): string[] {
 }
 
 interface Env {
+  staticInputs: StaticInputs;
   nsLabels: Record<string, Record<string, string>>;
   signed: string[];
+  exceptions: Obj[];
+  paramDocs: Obj[];
 }
 
 interface RunOut {
@@ -243,17 +250,6 @@ const unsupported = (what: string): RunOut => ({
 });
 const PASS = l("Đạt.", "Passed.");
 
-function validationMessage(message: string, obj: Obj, ns: string): string {
-  const values: Record<string, string> = {
-    "request.name": nameOf(obj),
-    "request.object.metadata.name": nameOf(obj),
-    "request.namespace": ns,
-    "request.object.metadata.namespace": ns,
-    "request.operation": "CREATE",
-  };
-  return message.replace(/\{\{\s*(request\.[\w.]+)\s*\}\}/g, (placeholder, key: string) => values[key] ?? placeholder);
-}
-
 function celChecks(
   validations: unknown[],
   variables: unknown[],
@@ -337,15 +333,27 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
     const target = (o: Obj, ns: string, env: Env, pods: boolean) => {
       if (home !== null && (ns !== home || kindOf(o) === "Namespace")) return null;
       const direct = scoped(o, ns, env);
-      if (direct) return direct;
-      const view = pods && autogen ? podView(o) : null;
-      return view ? scoped(view, ns, env) : null;
+      const view = !direct && pods && autogen ? podView(o) : null;
+      const matched = direct ?? (view ? scoped(view, ns, env) : null);
+      if (!matched) return null;
+      const unresolved = () => UNRESOLVED as unknown;
+      if (matched.scopeError) return { ...matched, resolve: unresolved };
+      if (env.exceptions.length) {
+        const effectiveRule = direct ? name : `${kindOf(o) === "CronJob" ? "autogen-cronjob" : "autogen"}-${name}`;
+        const e = exceptionFor(env.exceptions, home ? `${home}/${policy}` : policy, effectiveRule, o, ns, env.nsLabels,
+          (block, exclude) => blockMatch(block, o, ns, env, exclude));
+        if (e?.error) return { ...matched, scopeError: unsupported(e.error), resolve: unresolved };
+        if (e?.skip) return { ...matched, resolve: unresolved, scopeError: { status: "skipped" as const,
+          message: l(`Bỏ qua theo PolicyException ${e.skip}.`, `Skipped by PolicyException ${e.skip}.`) } };
+      }
+      const prep = prepareStaticRule(rule, matched.o, ns, env.staticInputs);
+      if ("skip" in prep) return null;
+      if ("error" in prep) return { ...matched, scopeError: unsupported(prep.error), resolve: unresolved };
+      return { ...matched, resolve: (value: unknown, message = false) => substituteStatic(value, prep.scope, message) };
     };
     const blocked = (scopeError: RunOut | null, actionOverride?: string): RunOut | null => {
       if (scopeError) return scopeError;
-      if (rule["preconditions"] !== undefined) return unsupported("preconditions");
       if (rule["celPreconditions"] !== undefined) return unsupported("celPreconditions");
-      if (rule["context"] !== undefined) return unsupported("context");
       if (spec["applyRules"] === "One") return unsupported("spec.applyRules: One");
       if (actionOverride) return unsupported(actionOverride);
       return null;
@@ -367,7 +375,35 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           const { o, scopeError } = match;
           const stop = blocked(scopeError, actionOverride);
           if (stop) return stop;
-          const message = validationMessage(str(validate["message"]), o, ns);
+          if (validate["podSecurity"] !== undefined) {
+            const other = ["cel", "pattern", "anyPattern", "deny", "foreach", "manifests", "assert"].find((k) => validate[k] !== undefined);
+            if (other) return unsupported("validate.podSecurity + validate." + other);
+            if (kindOf(obj) !== "Pod") {
+              const kind = kindOf(obj);
+              const api = kind === "Job" || kind === "CronJob" ? "batch/v1" : kind === "ReplicationController" ? "v1" : "apps/v1";
+              const view = podView(obj);
+              if (!view || obj["apiVersion"] !== api) return unsupported("validate.podSecurity: Pod template");
+              const controllers = dig(doc, "metadata", "annotations", "pod-policies.kyverno.io/autogen-controllers");
+              if (o !== obj && controllers !== undefined && controllers !== "all") return unsupported("validate.podSecurity: autogen-controllers");
+              return evaluatePodSecurity(validate["podSecurity"], view);
+            }
+            return evaluatePodSecurity(validate["podSecurity"], o);
+          }
+          const message = str(match.resolve(str(validate["message"]), true));
+          if ("deny" in validate) {
+            const deny = validate["deny"];
+            const otherForms = ["cel", "pattern", "anyPattern", "foreach", "podSecurity", "manifests", "assert"];
+            if (!isObj(deny) || Object.keys(deny).some((k) => k !== "conditions") || otherForms.some((k) => k in validate)) {
+              return unsupported("validate.deny");
+            }
+            const hit = evaluateLiteralConditions(deny["conditions"]);
+            if (hit === undefined) return unsupported("validate.deny.conditions");
+            if (!hit) return { status: "pass", message: PASS };
+            return {
+              status: "fail",
+              message: message ? same(message) : l("Điều kiện từ chối đã khớp.", "The deny conditions matched."),
+            };
+          }
           if (isObj(validate["cel"])) {
             const cel = validate["cel"];
             return celChecks(list(cel["expressions"]), list(cel["variables"]), celContext(o, ns, env), message);
@@ -379,12 +415,13 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
                 ? validate["anyPattern"]
                 : null;
           if (!patterns) {
-            const kind = ["deny", "foreach", "podSecurity", "manifests", "assert"].find((k) => validate[k] !== undefined);
+            const kind = ["foreach", "podSecurity", "manifests", "assert"].find((k) => validate[k] !== undefined);
             return unsupported(`validate.${kind ?? "?"}`);
           }
-          if (JSON.stringify(patterns).includes("{{")) return unsupported("{{ variables }}");
+          const resolvedPatterns = match.resolve(patterns);
+          if (!Array.isArray(resolvedPatterns)) return unsupported("{{ variables }}");
           let where: string | null = null;
-          for (const p of patterns) {
+          for (const p of resolvedPatterns) {
             const r = matchPattern(o, p);
             if (r.ok) return { status: "pass", message: PASS };
             where ??= r.path;
@@ -418,9 +455,10 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
             const kind = ["patchesJson6902", "foreach", "targets"].find((k) => mutate[k] !== undefined);
             return unsupported(`mutate.${kind ?? "?"}`);
           }
-          if (JSON.stringify(patch).includes("{{")) return unsupported("{{ variables }}");
+          const resolvedPatch = match.resolve(patch);
+          if (resolvedPatch === UNRESOLVED) return unsupported("{{ variables }}");
           const changes: string[] = [];
-          const next = strategicMerge(o, patch, "", changes);
+          const next = strategicMerge(o, resolvedPatch, "", changes);
           if (!changes.length || !isObj(next))
             return { status: "pass", message: l("Không cần sửa gì.", "Nothing to change.") };
           return {
@@ -531,12 +569,24 @@ function constraintsMatch(mc: unknown, o: Obj, ns: string, env: Env, ignoreInval
     matchSelector(objectSelector, labelsOf(o));
 }
 
-function unitFromCelPolicy(doc: Obj): Unit {
+function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit {
   const policy = nameOf(doc) || "policy";
   const spec = isObj(doc["spec"]) ? doc["spec"] : {};
-  const native = kindOf(doc) === "ValidatingAdmissionPolicy";
+  const native = isNativePolicy(doc);
+  const nativeInputError = native && binding
+    ? [...list(spec["matchConditions"]), ...list(spec["variables"]), ...list(spec["validations"])]
+        .map((node) => {
+          if (!isObj(node) || typeof node["expression"] !== "string") return "native CEL expression";
+          const error = nativeCelInputError(node["expression"]);
+          if (error || node["messageExpression"] === undefined) return error;
+          return typeof node["messageExpression"] === "string"
+            ? nativeCelInputError(node["messageExpression"])
+            : "native CEL messageExpression";
+        })
+        .find((error) => error !== null)
+    : null;
   const actions = strings(spec["validationActions"]).map((a) => a.toLowerCase());
-  const action: Action | null = native ? null :
+  const action: Action | null = native ? boundAction ?? null :
     !actions.length || actions.includes("deny") ? "Enforce" : actions.includes("audit") ? "Audit" : "Warn";
   const home = kindOf(doc).startsWith("Namespaced") ? str(dig(doc, "metadata", "namespace"), "default") : null;
   const autogen = strings(dig(spec, "autogen", "podControllers", "controllers"));
@@ -544,11 +594,45 @@ function unitFromCelPolicy(doc: Obj): Unit {
   const selectorIssue = invalidSelectorAt(constraints, ["namespaceSelector", "objectSelector"]);
   return {
     policy,
-    rule: policy,
+    rule: binding ? nameOf(binding) || "?" : policy,
     type: "validate",
     action,
     run: (obj, ns, env) => {
       if (home !== null && ns !== home) return null;
+      if (native && binding) {
+        const bs = bindingSpec(binding);
+        const requestNamespace = nativeNamespace(obj, env.paramDocs);
+        const policyScope = nativeMatch(constraints, obj, ns, env.nsLabels, env.paramDocs);
+        const bindingScope = nativeMatch(bs["matchResources"], obj, ns, env.nsLabels, env.paramDocs);
+        if (policyScope === false || bindingScope === false) return null;
+        if (typeof policyScope === "string") return unsupported(`matchConstraints.${policyScope}`);
+        if (typeof bindingScope === "string") return unsupported(`binding.matchResources.${bindingScope}`);
+        if (!isObj(constraints) || !Array.isArray(constraints["resourceRules"]) || !constraints["resourceRules"].length ||
+            !nameOf(binding) || !Array.isArray(spec["validations"]) || !spec["validations"].length ||
+            spec["validations"].some(v => !isObj(v) || typeof v["expression"] !== "string")) return unsupported("ValidatingAdmissionPolicy / Binding spec");
+        if (!action) return unsupported("binding.validationActions");
+        if (requestNamespace === null) return unsupported("request.namespace: resource discovery");
+        if (["variables", "matchConditions"].some(k => spec[k] !== undefined && !Array.isArray(spec[k]))) return unsupported("native CEL lists");
+        if (nativeInputError) return unsupported(nativeInputError);
+        const params = resolveParams(spec["paramKind"], bs["paramRef"], requestNamespace, env.paramDocs);
+        if (typeof params === "string") return unsupported(params);
+        const checks: RunOut[] = [];
+        for (const param of params) {
+          const ctx = celContext(obj, requestNamespace, env);
+          // Do not manufacture identity/namespace data even for indirect (e.g. bracket) CEL access.
+          const request = ctx["request"] as Obj;
+          delete request["userInfo"];
+          delete ctx["namespaceObject"];
+          if (spec["paramKind"] !== undefined) ctx["params"] = param;
+          try {
+            const matches = list(spec["matchConditions"]).filter(isObj).map(c => celEval(str(c["expression"]), ctx));
+            if (matches.includes(false)) continue;
+            if (matches.some(v => v !== true)) return unsupported("matchConditions: expected boolean");
+          } catch (e) { return unsupported(`matchConditions: ${celError(e)}`); }
+          checks.push(celChecks(list(spec["validations"]), list(spec["variables"]), ctx, ""));
+        }
+        return checks.find(r => r.status === "error") ?? checks.find(r => r.status === "fail") ?? checks[0] ?? null;
+      }
       const ignoreInvalidSelectors = selectorIssue !== null;
       let o: Obj | null = constraintsMatch(constraints, obj, ns, env, ignoreInvalidSelectors) ? obj : null;
       if (!o && autogen.includes(plural(kindOf(obj)))) {
@@ -557,7 +641,7 @@ function unitFromCelPolicy(doc: Obj): Unit {
       }
       if (!o) return null;
       if (selectorIssue) return unsupported(`matchConstraints.${selectorIssue}`);
-      if (native) return unsupported("ValidatingAdmissionPolicyBinding");
+
       const ctx = celContext(o, ns, env);
       try {
         for (const c of list(spec["matchConditions"])) {
@@ -598,7 +682,7 @@ function parseDocs(text: string, source: Source): { docs: Obj[]; errors: EngineE
   return { docs, errors, skipped };
 }
 
-const CEL_KINDS = ["ValidatingPolicy", "NamespacedValidatingPolicy", "ValidatingAdmissionPolicy"];
+const CEL_KINDS = ["ValidatingPolicy", "NamespacedValidatingPolicy"];
 
 export function computeScore(resources: Pick<ResourceResult, "outcome">[]): Score {
   const count = (o: Outcome) => resources.filter((r) => r.outcome === o).length;
@@ -632,11 +716,15 @@ export function filterPolicyDocs(policy: string, disabled: ReadonlySet<string>):
   return kept.join("---\n");
 }
 
-function policyUnitsForDoc(doc: Obj): { units: Unit[]; info: PolicyInfo } | null {
+function policyUnitsForDoc(doc: Obj, attachments: Obj[] = []): { units: Unit[]; info: PolicyInfo } | null {
   const kind = kindOf(doc);
   const api = str(doc["apiVersion"]);
   let mine: Unit[];
   if ((kind === "ClusterPolicy" || kind === "Policy") && api.startsWith("kyverno.io/")) mine = unitsFromKyvernoV1(doc);
+  else if (isNativePolicy(doc)) mine = attachments.filter(b => isBinding(b) && bindingSpec(b)["policyName"] === nameOf(doc)).flatMap(b => {
+    const actions = bindingActions(b);
+    return actions.length ? actions.map(a => unitFromCelPolicy(doc, b, a)) : [unitFromCelPolicy(doc, b)];
+  });
   else if (CEL_KINDS.includes(kind)) mine = [unitFromCelPolicy(doc)];
   else return null;
   return {
@@ -659,7 +747,7 @@ export function listPolicies(policyYaml: string): PolicyInfo[] {
   if (parsed.errors.length) return [];
   const infos: PolicyInfo[] = [];
   for (const doc of parsed.docs) {
-    const entry = policyUnitsForDoc(doc);
+    const entry = policyUnitsForDoc(doc, parsed.docs);
     if (entry) infos.push(entry.info);
   }
   return infos;
@@ -675,9 +763,22 @@ export function runEngine(input: EngineInput): EngineOutput {
   const warnings: L[] = [];
   const units: Unit[] = [];
   const infos: PolicyInfo[] = [];
+  const attachments = [...policy.docs, ...context.docs];
+  const attachmentIds = new Set<string>();
+  for (const [source, docs] of [["policy", policy.docs], ["context", context.docs]] as const) {
+    for (const d of docs) {
+      if (source === "context" && isNativePolicy(d)) continue;
+      const problem = attachmentProblem(d, attachmentIds);
+      if (problem) errors.push({ source, message: l(
+        `Không thể xác định ${kindOf(d)} "${nameOf(d)}": ${problem}.`,
+        `Cannot resolve ${kindOf(d)} "${nameOf(d)}": ${problem}.`,
+      ) });
+    }
+  }
   let unsupported = 0;
   for (const doc of policy.docs) {
-    const entry = policyUnitsForDoc(doc);
+    if (isBinding(doc) || isException(doc)) continue;
+    const entry = policyUnitsForDoc(doc, attachments);
     if (!entry) {
       unsupported += 1;
       warnings.push(
@@ -740,9 +841,15 @@ export function runEngine(input: EngineInput): EngineOutput {
       );
   }
 
-  const env: Env = { nsLabels: {}, signed: context.docs.flatMap((d) => strings(d["signedImages"])) };
-  for (const o of objects) {
-    if (kindOf(o) === "Namespace") env.nsLabels[nameOf(o)] = { ...labelsOf(o), "kubernetes.io/metadata.name": nameOf(o) };
+  const env: Env = {
+    staticInputs: staticInputs(objects, context.docs),
+    nsLabels: Object.create(null),
+    exceptions: attachments.filter(isException),
+    paramDocs: [...resources.docs, ...context.docs],
+    signed: context.docs.flatMap((d) => strings(d["signedImages"])),
+  };
+  for (const o of [...context.docs, ...objects]) {
+    if (o["apiVersion"] === "v1" && kindOf(o) === "Namespace") env.nsLabels[nameOf(o)] = { ...labelsOf(o), "kubernetes.io/metadata.name": nameOf(o) };
   }
 
   const nodeNames = new Set(objects.filter((o) => kindOf(o) === "Node").map(nameOf));
@@ -773,7 +880,7 @@ export function runEngine(input: EngineInput): EngineOutput {
       }
     }
     const failed = (a: Action) => results.some((r) => r.status === "fail" && r.action === a);
-    const known = results.filter((r) => r.status !== "error");
+    const known = results.filter((r) => r.status !== "error" && r.status !== "skipped");
     const knownOutcome: Outcome = blocked
       ? "blocked"
       : failed("Audit")
@@ -783,14 +890,14 @@ export function runEngine(input: EngineInput): EngineOutput {
           : !known.length
             ? "unmatched"
             : "passed";
-    const unevaluated = results.length - known.length;
+    const unevaluated = results.filter(r => r.status === "error").length;
     const outcome: Outcome = blocked
       ? "blocked"
       : failed("Audit")
         ? "audited"
         : failed("Warn")
           ? "warned"
-          : !results.length
+          : !known.length && !unevaluated
             ? "unmatched"
             : unevaluated > 0
               ? "unknown"
