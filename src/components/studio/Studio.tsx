@@ -215,7 +215,7 @@ export function Studio({ lang, onLang }: Props) {
     if (firstAddition) setTab(firstAddition.role);
     setExplorerOpen(true);
     setReview(null);
-    if (runNow) apply(nextFiles);
+    if (runNow) saveExplicitly(nextFiles);
   };
 
   const exportWorkspace = () => {
@@ -318,8 +318,7 @@ export function Studio({ lang, onLang }: Props) {
     clearTemplateNotice();
     if (openMobileResults) showMobilePane("results");
   };
-  const saveExplicitly = (openMobileResults = false) => {
-    const nextFiles = latestFiles.current;
+  const saveExplicitly = (nextFiles: WorkspaceEntry[], openMobileResults = false) => {
     const compiled = compileWorkspace(nextFiles);
     if (!shouldUseWorkerForSave(compiled.input)) {
       apply(nextFiles, openMobileResults);
@@ -852,7 +851,7 @@ export function Studio({ lang, onLang }: Props) {
                       ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  <Button size="sm" className="ml-auto h-11 sm:ml-0 lg:h-8" aria-busy={saving} onClick={() => saveExplicitly(true)}>
+                  <Button size="sm" className="ml-auto h-11 sm:ml-0 lg:h-8" aria-busy={saving} onClick={() => saveExplicitly(latestFiles.current, true)}>
                     <Play />
                     {t("save")}
                   </Button>
@@ -1096,7 +1095,7 @@ export function Studio({ lang, onLang }: Props) {
                             label={t(`tab_${tab}`)}
                             value={activeFile.content}
                             onChange={(value) => setFiles((prev) => updateWorkspaceFileContent(prev, activeFile.path, value))}
-                            onSave={() => saveExplicitly()}
+                            onSave={() => saveExplicitly(latestFiles.current)}
                           />
                         </Suspense>
                       </ClientOnly>

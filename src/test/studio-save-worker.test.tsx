@@ -173,3 +173,175 @@ it("never applies an invalid peer result and clears the previous error during a 
   expect(screen.getByTestId("save-state")).toHaveTextContent("Applied");
   expect(panel.queryByRole("alert")).not.toBeInTheDocument();
 });
+
+const smallPolicy = (name: string) => policy(name).slice(65_539);
+const pod = (name: string) => `apiVersion: v1
+kind: Pod
+metadata:
+  name: ${name}
+  namespace: review
+spec:
+  containers:
+    - {name: nginx, image: nginx:1.27}
+`;
+
+async function reviewFolder(picked: Record<string, string>) {
+  const input = document.querySelector<HTMLInputElement>("input[webkitdirectory]");
+  if (!input) throw new Error("folder input missing");
+  const files = Object.entries(picked).map(([path, content]) => {
+    const file = new File([content], path.split("/").at(-1) ?? path, { type: "application/yaml" });
+    Object.defineProperties(file, {
+      webkitRelativePath: { value: path },
+      text: { value: async () => content },
+    });
+    return file;
+  });
+  fireEvent.change(input, { target: { files } });
+  return within(await screen.findByTestId("import-review"));
+}
+
+const editPane = () => screen.getByRole("button", { name: /^Edit YAML/ });
+const currentEditor = () =>
+  screen.getByRole<HTMLTextAreaElement>("textbox", { name: "YAML editor" });
+
+it("Add to drafts never evaluates, and small Add & run keeps the import editor open", async () => {
+  await studio();
+  const review = await reviewFolder({
+    "lab/policy.yaml": smallPolicy("small"),
+    "lab/pod.yaml": pod("only-small"),
+  });
+  const rows = screen.getByTestId("resource-list");
+  const before = rows.textContent;
+  fireEvent.click(review.getByRole("button", { name: "Add to drafts" }));
+  expect(rows.textContent).toBe(before);
+  expect(screen.getByTestId("stale-note")).toBeInTheDocument();
+  expect(TestWorker.instances).toHaveLength(0);
+
+  const smallerReview = await reviewFolder({
+    "lab/policy.yaml": smallPolicy("small"),
+    "lab/pod.yaml": pod("applied-small"),
+  });
+  fireEvent.click(smallerReview.getByRole("button", { name: "Add & run" }));
+  expect(rows).toHaveTextContent("applied-small");
+  expect(screen.getByTestId("save-state")).toHaveTextContent("Applied");
+  expect(screen.queryByTestId("stale-note")).not.toBeInTheDocument();
+  expect(currentEditor()).toHaveValue(smallPolicy("small"));
+  expect(editPane()).toHaveAttribute("aria-pressed", "true");
+  expect(TestWorker.instances).toHaveLength(0);
+});
+
+it("runs exactly confirmed large files and disabled policies, keeps focus and later draft edits", async () => {
+  const { editor: initialEditor, save, stage } = await studio();
+  stage(initialEditor.value.trimEnd() + "\n---\n" + smallPolicy("remaining-active"));
+  fireEvent.click(save);
+  const toggle = screen.getByRole("checkbox", {
+    name: "ValidatingPolicy/pss-capabilities toggle in simulation",
+  });
+  fireEvent.click(toggle);
+  expect(toggle).not.toBeChecked();
+
+  const review = await reviewFolder({
+    "lab/policy.yaml": policy("from-reviewed-folder"),
+    "lab/selected.yaml": pod("from-selected-file"),
+    "lab/unchecked.yaml": pod("never-imported"),
+  });
+  fireEvent.click(review.getByRole("checkbox", { name: "lab/unchecked.yaml" }));
+  const rows = screen.getByTestId("resource-list");
+  const before = rows.textContent;
+  fireEvent.click(review.getByRole("button", { name: "Add & run" }));
+  expect(screen.queryByTestId("import-review")).not.toBeInTheDocument();
+  expect(screen.getByTestId("save-state")).toHaveTextContent("Running");
+  expect(rows.textContent).toBe(before);
+  expect(currentEditor()).toHaveValue(policy("from-reviewed-folder"));
+  expect(editPane()).toHaveAttribute("aria-pressed", "true");
+  expect(TestWorker.instances).toHaveLength(1);
+
+  const worker = TestWorker.instances[0]!;
+  expect(worker.sent?.disabledPolicies).toEqual(["ValidatingPolicy/pss-capabilities"]);
+  expect(worker.sent?.input.policy).toContain("from-reviewed-folder");
+  expect(worker.sent?.input.resources).toContain("from-selected-file");
+  expect(worker.sent?.input.resources).not.toContain("never-imported");
+  const editor = currentEditor();
+  editor.focus();
+  fireEvent.change(editor, { target: { value: policy("new-typing") } });
+  await act(async () => {
+    worker.complete();
+  });
+  expect(editor).toHaveFocus();
+  expect(editor).toHaveValue(policy("new-typing"));
+  expect(screen.getByTestId("save-state")).toHaveTextContent("Unsaved changes");
+  expect(screen.getByTestId("stale-note")).toBeInTheDocument();
+  expect(rows).toHaveTextContent("from-selected-file");
+  expect(rows).not.toHaveTextContent("never-imported");
+  expect(editPane()).toHaveAttribute("aria-pressed", "true");
+});
+
+it("leaves previous results and links a large imported syntax error to its exact path and line", async () => {
+  await studio();
+  const review = await reviewFolder({
+    "lab/policy.yaml": policy("good-big-policy"),
+    "lab/invalid.yaml": "kind: Pod\nmetadata: [\n",
+  });
+  const rows = screen.getByTestId("resource-list");
+  const before = rows.textContent;
+  fireEvent.click(review.getByRole("button", { name: "Add & run" }));
+  expect(TestWorker.instances).toHaveLength(1);
+  await act(async () => {
+    TestWorker.instances[0]?.complete();
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent("Results still show the last successful run");
+  const link = within(screen.getByRole("alert")).getByRole("button", {
+    name: /lab\/invalid\.yaml \(line 3\)/,
+  });
+  fireEvent.click(link);
+  expect(currentEditor()).toHaveValue("kind: Pod\nmetadata: [\n");
+  expect(rows.textContent).toBe(before);
+  expect(screen.getByTestId("stale-note")).toBeInTheDocument();
+  expect(editPane()).toHaveAttribute("aria-pressed", "true");
+});
+
+it("prevents a superseded large Add & run from replacing a newer small Save or reset", async () => {
+  const { save } = await studio();
+  const startLarge = async (name: string) => {
+    const review = await reviewFolder({ "lab/work.yaml": policy(name) });
+    fireEvent.click(review.getByRole("button", { name: "Add & run" }));
+    expect(screen.getByTestId("save-state")).toHaveTextContent("Running");
+    return TestWorker.instances.at(-1)!;
+  };
+  const first = await startLarge("older-async");
+  fireEvent.change(currentEditor(), { target: { value: smallPolicy("newer-sync") } });
+  fireEvent.click(save);
+  expect(first.terminate).toHaveBeenCalledOnce();
+  expect(screen.getByTestId("save-state")).toHaveTextContent("Applied");
+  await act(async () => {
+    first.complete();
+  });
+  expect(
+    screen.getByRole("checkbox", { name: "ClusterPolicy/newer-sync toggle in simulation" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("checkbox", { name: "ClusterPolicy/older-async toggle in simulation" }),
+  ).not.toBeInTheDocument();
+
+  const second = await startLarge("before-reset");
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    fireEvent.keyDown(screen.getByTestId("workspace-menu"), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Reset to defaults/ }));
+    expect(second.terminate).toHaveBeenCalledOnce();
+    await act(async () => {
+      second.complete();
+    });
+    expect(
+      screen.getByRole("checkbox", {
+        name: "ValidatingPolicy/pss-capabilities toggle in simulation",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "ClusterPolicy/before-reset toggle in simulation" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("save-state")).toHaveTextContent("Applied");
+  } finally {
+    confirm.mockRestore();
+  }
+});
