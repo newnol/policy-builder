@@ -151,7 +151,12 @@ export function Studio({ lang, onLang }: Props) {
   const [labelDemoOpen, setLabelDemoOpen] = useState(false);
   const openingLabelDemo = useRef(false);
   const labelDemoRunButton = useRef<HTMLButtonElement>(null);
-  const [templateNotice, setTemplateNotice] = useState<{ kind: "added" | "undone"; count: number } | { kind: "duplicate" } | null>(null);
+  const [templateNotice, setTemplateNotice] = useState<
+    | { kind: "added"; count: number; example: WorkspaceEntry | null }
+    | { kind: "undone"; count: number }
+    | { kind: "duplicate" }
+    | null
+  >(null);
   const [lastTemplateAdditions, setLastTemplateAdditions] = useState<readonly WorkspaceEntry[]>([]);
   const latestFiles = useRef(files);
   latestFiles.current = files;
@@ -320,7 +325,11 @@ export function Studio({ lang, onLang }: Props) {
     applyFiles(next, empty);
   };
 
-  const stageTemplates = (entries: WorkspaceEntry[], additions: WorkspaceEntry[]) => {
+  const stageTemplates = (
+    entries: WorkspaceEntry[],
+    additions: WorkspaceEntry[],
+    example: WorkspaceEntry | null = null,
+  ) => {
     if (!additions.length) {
       setTemplateNotice({ kind: "duplicate" });
       return;
@@ -328,13 +337,14 @@ export function Studio({ lang, onLang }: Props) {
     setFiles(entries);
     setExplorerOpen(true);
     setLastTemplateAdditions(additions);
-    setTemplateNotice({ kind: "added", count: additions.length });
+    setTemplateNotice({ kind: "added", count: additions.length, example });
   };
 
   const addExample = (tpl: { id: string; yaml: string }) => {
     const { entries, path, added } = insertExamplePolicy(latestFiles.current, tpl);
     // A duplicate is a no-op, including when the existing file is disabled.
-    stageTemplates(entries, added ? entries.filter((entry) => entry.path === path) : []);
+    const example = added ? entries.find((entry) => entry.path === path) : undefined;
+    stageTemplates(entries, example ? [example] : [], example);
   };
 
   const addPack = (pack: TemplatePack) => {
@@ -345,6 +355,21 @@ export function Studio({ lang, onLang }: Props) {
   // Entries are immutable. Only remove the exact untouched files created by
   // the last insertion, never something that the user edited or replaced.
   const pendingTemplateAdditions = files.filter((entry) => lastTemplateAdditions.includes(entry));
+  const addedExample = templateNotice?.kind === "added" ? templateNotice.example : null;
+  const openAddedExample = (example: WorkspaceEntry) => {
+    if (!latestFiles.current.some((entry) => entry === example)) return;
+    setTab("policy");
+    setActivePaths((prev) => ({ ...prev, policy: example.path }));
+    setEditorOpen(true);
+    setReveal(null);
+    setRevealRule(null);
+    setRevealLine((prev) => ({
+      line: 1,
+      request: (prev?.request ?? 0) + 1,
+      path: example.path,
+      focus: true,
+    }));
+  };
   const undoTemplateAdd = () => {
     const next = latestFiles.current.filter((entry) => !lastTemplateAdditions.includes(entry));
     const count = latestFiles.current.length - next.length;
@@ -355,21 +380,21 @@ export function Studio({ lang, onLang }: Props) {
     examplesButton.current?.focus();
   };
 
-  const consumeErrorFocus = useCallback((completed: RevealLineRequest) => {
+  const consumeRevealFocus = useCallback((completed: RevealLineRequest) => {
     // A keyed editor can finish loading after a newer jump was requested.
     // Clear only the exact request that successfully focused its document.
     setRevealLine((pending) => pending === completed ? null : pending);
   }, []);
 
-  const cancelErrorFocus = () => {
+  const cancelRevealFocus = () => {
     setRevealLine((pending) => pending?.focus ? null : pending);
   };
   const selectEditorTab = (nextTab: Source) => {
-    cancelErrorFocus();
+    cancelRevealFocus();
     setTab(nextTab);
   };
   const selectEditorPath = (path: string) => {
-    cancelErrorFocus();
+    cancelRevealFocus();
     setActivePaths((prev) => ({ ...prev, [tab]: path }));
   };
 
@@ -739,6 +764,11 @@ export function Studio({ lang, onLang }: Props) {
                         aria-expanded={labelDemoOpen}
                         onSelect={() => {
                           openingLabelDemo.current = true;
+                          setTemplateNotice((previous) =>
+                            previous?.kind === "added" && previous.example
+                              ? { ...previous, example: null }
+                              : previous,
+                          );
                           setLabelDemoOpen(true);
                         }}
                         className="text-xs"
@@ -826,6 +856,17 @@ export function Studio({ lang, onLang }: Props) {
                     <> {t("templateSaveHint")}</>
                   )}
                 </p>
+                {!labelDemoOpen && addedExample && pendingTemplateAdditions.some((entry) => entry === addedExample) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-11 shrink-0 px-2 text-xs lg:h-8"
+                    onClick={() => openAddedExample(addedExample)}
+                  >
+                    {t("openAddedExample")}
+                  </Button>
+                )}
                 {pendingTemplateAdditions.length > 0 && (
                   <Button type="button" size="sm" variant="ghost" className="h-8 shrink-0 px-2 text-xs"
                     onClick={undoTemplateAdd} aria-label={t("templateUndoLabel")}>
@@ -985,7 +1026,7 @@ export function Studio({ lang, onLang }: Props) {
                             reveal={tab === "resources" ? reveal : null}
                             revealRule={tab === "policy" ? revealRule : null}
                             revealLine={revealLine?.path && revealLine.path !== activeFile.path ? null : revealLine}
-                            onRevealFocus={consumeErrorFocus}
+                            onRevealFocus={consumeRevealFocus}
                             label={t(`tab_${tab}`)}
                             value={activeFile.content}
                             onChange={(value) => setFiles((prev) => updateWorkspaceFileContent(prev, activeFile.path, value))}

@@ -41,6 +41,7 @@ export const DICT = {
   templatePacks: l("Gói policy", "Policy packs"),
   packCreateOnly: l("Chỉ mô phỏng CREATE, không mô phỏng UPDATE hay subresource.", "CREATE preview only; UPDATE and subresources are not simulated."),
   addExampleHint: l("Thêm vào bản nháp, giữ nguyên tệp hiện có", "Add to drafts without replacing existing files"),
+  openAddedExample: l("Mở file mẫu vừa thêm", "Open added example"),
   templateAddedOne: l("Đã thêm 1 tệp vào bản nháp.", "Added 1 file to drafts."),
   templateAdded: l("Đã thêm {n} tệp vào bản nháp.", "Added {n} files to drafts."),
   templateDuplicate: l("Không thêm tệp nào: tệp hoặc đường dẫn đã có.", "No files added: matching files or paths already exist."),

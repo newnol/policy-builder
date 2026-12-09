@@ -79,7 +79,7 @@ export default function YamlEditor({
       selection: { anchor: offset },
       effects: EditorView.scrollIntoView(offset, { y: "center" }),
     });
-    // Only an explicit error-line link should move focus into the editor.
+    // Only an explicit navigation request should move focus into the editor.
     // Ordinary save shortcuts and passive rule/resource reveals leave focus alone.
     if (!reveal && !revealRule && revealLine?.focus) {
       view.focus();
