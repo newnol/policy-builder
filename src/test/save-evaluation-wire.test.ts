@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { evaluateWithEngine } from "@/lib/engines";
 import { MAX_INPUT_CHARS } from "@/lib/run-coordinator";
+import { SAVE_WORKER_MIN_CHARS, shouldUseWorkerForSave } from "@/lib/save-evaluation";
 import { isSaveEvaluationOutput, isSaveEvaluationRequest } from "@/lib/save-evaluation-wire";
 import { MATRIX } from "./fixtures/kyverno-matrix";
 import { PACK_MATRIX } from "./fixtures/pack-matrix";
@@ -36,6 +37,31 @@ describe("Save worker wire shape", () => {
         structuredClone(evaluateWithEngine({ ...input, resources: "kind: [" })),
       ),
     ).toBe(true);
+  });
+  it("preserves the skipped-resource count in a worker-sized cloned evaluation", () => {
+    const bigInput = {
+      ...input,
+      resources: input.resources + '---\n"skipped fixture"\n#' + " ".repeat(SAVE_WORKER_MIN_CHARS),
+    };
+    expect(shouldUseWorkerForSave(bigInput)).toBe(true);
+    const output = structuredClone(evaluateWithEngine(bigInput));
+    expect(isSaveEvaluationOutput(output)).toBe(true);
+    if (!output.ok) throw new Error("invalid fixture");
+    expect(output.evaluation.skippedResourceInputs).toBe(1);
+    expect(output.evaluation.complete).toBe(false);
+    expect(output.evaluation.score.total).toBe(1);
+    const { evaluation } = output;
+    expect(
+      isSaveEvaluationOutput({ ...output, evaluation: { ...evaluation, complete: true } }),
+    ).toBe(false);
+    for (const malformed of [undefined, -1, 1.5, Infinity, "1"]) {
+      expect(
+        isSaveEvaluationOutput({
+          ...output,
+          evaluation: { ...evaluation, skippedResourceInputs: malformed },
+        }),
+      ).toBe(false);
+    }
   });
   it("limits request size and confirms each source and disabled policy ID", () => {
     expect(isSaveEvaluationRequest({ input, disabledPolicies: ["ClusterPolicy/test"] })).toBe(true);

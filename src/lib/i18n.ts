@@ -1,4 +1,4 @@
-import type { L, Lang, ResourceResult } from "./kyverno/types";
+import type { L, Lang, ResourceResult, Score } from "./kyverno/types";
 
 const l = (vi: string, en: string): L => ({ vi, en });
 
@@ -58,6 +58,7 @@ export const DICT = {
   line: l("dòng", "line"),
   score: l("Điểm tuân thủ", "Compliance score"),
   scoreNone: l("Không tài nguyên nào nằm trong phạm vi policy.", "No resource is in the policy's scope."),
+  scoreNoDecidable: l("Chưa có tài nguyên đủ kết quả để tính điểm.", "No resource has a scored result."),
   inScope: l("trong phạm vi", "in scope"),
   ofTotal: l("tài nguyên", "resources"),
   out_blocked: l("Bị chặn", "Blocked"),
@@ -97,7 +98,12 @@ export const DICT = {
   warnings: l("Lưu ý", "Notes"),
   privacyLink: l("Dữ liệu nội bộ & quyền riêng tư", "Local data & privacy"),
   secretNote: l("Secret: chỉ metadata (tên, key) được dùng để khớp; giá trị data không bao giờ hiển thị trong kết quả.", "Secrets: only metadata (name, keys) is used for matching; data values are never shown in results."),
-  incRun: l("Một số rule/policy chưa được mô phỏng, nên kết quả có thể chưa đầy đủ.", "Some rules or policies are not simulated yet, so results may be incomplete."),
+  coverageIncomplete: l("Phạm vi đánh giá chưa đầy đủ.", "Coverage is incomplete."),
+  coverageSkippedOne: l("Bỏ qua 1 đầu vào tài nguyên, không tính vào điểm.", "Skipped 1 resource input; it is excluded from the score."),
+  coverageSkippedMany: l("Bỏ qua {n} đầu vào tài nguyên, không tính vào điểm.", "Skipped {n} resource inputs; they are excluded from the score."),
+  coverageRuleOne: l("Chưa mô phỏng 1 lượt kiểm tra rule.", "1 rule check could not be simulated."),
+  coverageRuleMany: l("Chưa mô phỏng {n} lượt kiểm tra rule.", "{n} rule checks could not be simulated."),
+  coverageNotes: l("Xem lưu ý", "View notes"),
   incRules: l("rule chưa mô phỏng", "not simulated"),
   diffTitle: l("Thay đổi mô phỏng", "Simulated change"),
   beforeYaml: l("Trước", "Before"),
@@ -168,6 +174,12 @@ export const makeT =
   (key) =>
     DICT[key][lang];
 
+
+export function scoreScopeLabel(t: T, score?: Score): string {
+  if (!score) return t("scoreNone");
+  if (score.value !== null) return `${score.inScope}/${score.total} ${t("inScope")}`;
+  return t(score.inScope > 0 ? "scoreNoDecidable" : "scoreNone");
+}
 
 export function inputOccurrenceLabel(t: T, row: Pick<ResourceResult, "inputOccurrence">): string {
   const at = row.inputOccurrence;

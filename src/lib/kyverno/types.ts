@@ -80,8 +80,10 @@ export interface Evaluation {
   policies: PolicyInfo[];
   warnings: L[];
   score: Score;
-  /** True when every policy document was understood and every matching rule was simulated. */
+  /** True when all policy/resource inputs and matching rules were covered. */
   complete: boolean;
+  /** Count of resource inputs excluded before scoring, including non-object YAML and missing identity. */
+  skippedResourceInputs: number;
   /** Total matching rules across resources that were not simulated. */
   unevaluatedRules: number;
 }

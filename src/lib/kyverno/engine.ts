@@ -913,6 +913,7 @@ export function runEngine(input: EngineInput): EngineOutput {
     kindOf(object) && nameOf(object) ? [{ object, sourceLine: resources.sourceLines[index] }] : []);
   const objects = inputs.map((input) => input.object);
   const incompleteObjects = resources.docs.length - objects.length;
+  const skippedResourceInputs = incompleteObjects + resources.skipped;
   if (incompleteObjects)
     warnings.push(
       l(
@@ -1065,7 +1066,8 @@ export function runEngine(input: EngineInput): EngineOutput {
       policies: infos,
       warnings,
       score: computeScore(out),
-      complete: unsupported === 0 && policy.skipped === 0 && unevaluatedRules === 0 && incompleteObjects === 0 && resources.skipped === 0,
+      complete: unsupported === 0 && policy.skipped === 0 && unevaluatedRules === 0 && skippedResourceInputs === 0,
+      skippedResourceInputs,
       unevaluatedRules,
     },
   };
