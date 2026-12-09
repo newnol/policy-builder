@@ -96,10 +96,14 @@ Only ordinary CREATE is simulated. UPDATE, subresources (including ephemeral-con
 ### Pinned Require Labels demo evaluator
 
 The separate `runPinnedRequireLabelsDemo` evaluator reads only the bundled
-`require-labels` policy, six Pods, and one exact matching exception from
+`require-labels` policy, six derived Pods, and one exact matching exception from
 [kyverno/policies at 39ad3ce](https://github.com/kyverno/policies/tree/39ad3cebdfcd9da4cd8129f36ae9b0f4016d5d27/best-practices-vpol/require-labels),
 under the [Apache-2.0 license](../public/licenses/kyverno-policies-Apache-2.0.txt).
-It does not accept workspace YAML or exception values. It changes no saved
+The six Pods are a hardened derivative: their names, namespaces, labels and
+expected outcomes are unchanged, while CPU, memory and ephemeral storage are
+bounded and service-account token automount is disabled. The pinned CEL policy,
+exception and upstream test expectations are unchanged. The demo does not accept
+workspace YAML or exception values. It changes no saved
 objects and is not a new mode of the workspace simulator.
 
 With exception data not supplied, the four missing/empty-label cases remain
@@ -107,7 +111,8 @@ Unknown. With an explicitly empty example set all four are audited. With the
 pinned exception only `test/exception-labels` changes from an Audit finding to
 Pass; the label is still absent. These are simulated rule outcomes, not
 admission decisions or a claim about cluster configuration. The fixed fixture
-results were verified with the official offline Kyverno CLI v1.19.1. The wider
+results were verified with the official offline Kyverno CLI v1.19.1 for both
+the untouched upstream fixtures and the hardened demo inputs. The wider
 CEL exception API remains outside workspace support.
 
 Open **Examples → Compare sample exceptions: require-labels**, then choose

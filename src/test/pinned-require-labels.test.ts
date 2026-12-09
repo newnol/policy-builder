@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { parse } from "yaml";
+import { parse, parseAllDocuments } from "yaml";
 import { describe, expect, it } from "vitest";
 import { runPinnedRequireLabelsDemo } from "@/lib/kyverno/demos/pinned-require-labels";
 import { runEngine } from "@/lib/kyverno/engine";
@@ -9,14 +9,27 @@ import resources from "@/lib/kyverno/demos/require-labels/resource.yaml?raw";
 import upstreamTests from "./fixtures/pinned-require-labels-kyverno-test.yaml?raw";
 
 describe("pinned upstream require-labels demo", () => {
-  it("uses the exact upstream fixture bytes, with only existing attribution lines on policy YAML", () => {
+  it("pins the upstream policy, exception and oracle, plus the hardened Pod fixture", () => {
     for (const [bytes, expected] of [
       [policy, "050282207d417b4bdff37686eed8b945ab3c7a8369338367824b4af3236dec68"],
       [exception, "b33b9530593a23ea55533ef00babc4e2bbe9d17be79a8b3b5404935eba4c3b13"],
-      [resources, "608dd827d49e5425c2cd38c05fad0ff8be1aefea49c50d87096fa84f6bbfe08e"],
+      [resources, "32aa1134070a7decb7876510dda48dd268c77d7b0ca0d2fa1161ae8a436ff764"],
       [upstreamTests, "06ab76e53a7d780b8b0670a82bdddf9620b9ccec4b3b0a555c8a6ba6c6470836"],
     ] as const) {
       expect(createHash("sha256").update(bytes).digest("hex")).toBe(expected);
+    }
+  });
+
+  it("bounds each sample container and never automounts a service-account token", () => {
+    const pods = parseAllDocuments(resources).map((doc) => doc.toJSON());
+    expect(pods).toHaveLength(6);
+    for (const pod of pods) {
+      expect(pod.spec.automountServiceAccountToken).toBe(false);
+      expect(pod.spec.containers).toHaveLength(1);
+      expect(pod.spec.containers[0].resources).toEqual({
+        requests: { cpu: "25m", memory: "32Mi", "ephemeral-storage": "32Mi" },
+        limits: { cpu: "100m", memory: "64Mi", "ephemeral-storage": "128Mi" },
+      });
     }
   });
 

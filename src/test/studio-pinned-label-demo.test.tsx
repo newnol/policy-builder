@@ -49,6 +49,9 @@ it("runs the pinned comparison only on request and never applies or edits the us
   expect(
     demo.queryByRole("region", { name: "Sample exception comparison results" }),
   ).not.toBeInTheDocument();
+  const status = demo.getByRole("status");
+  expect(status.tagName).toBe("OUTPUT");
+  expect(status).toBeEmptyDOMElement();
   expect(evaluated).not.toHaveBeenCalled();
   const run = demo.getByRole("button", { name: "Run demo comparison" });
   fireEvent.click(run);
@@ -56,6 +59,9 @@ it("runs the pinned comparison only on request and never applies or edits the us
   const results = within(
     await demo.findByRole("region", { name: "Sample exception comparison results" }),
   );
+  expect(status).toHaveTextContent("Compared 3 scenarios.");
+  expect(demo.getAllByRole("status")).toHaveLength(1);
+  expect(demo.queryByRole("alert")).not.toBeInTheDocument();
   expect(evaluated.mock.calls).toEqual([["not-supplied"], ["none"], ["upstream-example"]]);
   const rows = results.getAllByRole("listitem");
   expect(rows).toHaveLength(3);

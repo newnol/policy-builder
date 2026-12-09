@@ -34,11 +34,11 @@ export function RequireLabelsDemo({
   lang,
   runButton,
   onClose,
-}: {
+}: Readonly<{
   lang: Lang;
   runButton: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
-}) {
+}>) {
   const t = makeT(lang);
   const [comparison, setComparison] = useState<Comparison[] | null>(null);
   const [running, setRunning] = useState(false);
@@ -111,9 +111,7 @@ export function RequireLabelsDemo({
         >
           {t("labelDemoRun")}
         </Button>
-        <p role="status" className="text-muted-foreground">
-          {comparisonStatus}
-        </p>
+        <output className="text-muted-foreground">{comparisonStatus}</output>
       </div>
       {failed && (
         <p role="alert" className="text-block">
