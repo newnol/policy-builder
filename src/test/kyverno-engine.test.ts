@@ -579,7 +579,7 @@ spec:
     expect(evaluation.complete).toBe(false);
   });
 
-  it("reports invalid CEL policy selectors even without a Namespace object", () => {
+  it("reports invalid CEL policy namespace selectors", () => {
     const evaluation = run(PASTED.replace(
       "matchLabels:\n        kubernetes.io/metadata.name: kyverno-demo",
       "matchExpressions: [{key: team, operator: Bogus}]",
@@ -635,8 +635,10 @@ spec:
     expect(e.score.value).toBeNull();
   });
 
-  it("anyPattern passes when any alternative matches", () => {
-    const e = run(`apiVersion: kyverno.io/v1
+  it.each([
+    {
+      name: "anyPattern passes when any alternative matches",
+      policy: `apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
   name: p
@@ -657,13 +659,15 @@ spec:
           - metadata:
               annotations:
                 exempt: "true"
-`);
-    expect(outcome(e, "Pod/kyverno-demo/web")).toBe("passed");
-    expect(outcome(e, "Pod/payments/fraud-scan")).toBe("blocked");
-  });
-
-  it("a namespaced Policy applies only inside its own namespace and never to Namespace objects", () => {
-    const e = run(`apiVersion: kyverno.io/v1
+`,
+      expected: [
+        ["Pod/kyverno-demo/web", "passed"],
+        ["Pod/payments/fraud-scan", "blocked"],
+      ],
+    },
+    {
+      name: "a namespaced Policy applies only inside its own namespace and never to Namespace objects",
+      policy: `apiVersion: kyverno.io/v1
 kind: Policy
 metadata:
   name: p
@@ -682,14 +686,16 @@ spec:
           metadata:
             labels:
               team: "?*"
-`);
-    expect(outcome(e, "Pod/shop/search")).toBe("blocked");
-    expect(outcome(e, "Pod/kyverno-demo/batch")).toBe("unmatched");
-    expect(outcome(e, "Namespace//shop")).toBe("unmatched");
-  });
-
-  it("autogen-controllers: none keeps controller pod templates out of scope", () => {
-    const e = run(`apiVersion: kyverno.io/v1
+`,
+      expected: [
+        ["Pod/shop/search", "blocked"],
+        ["Pod/kyverno-demo/batch", "unmatched"],
+        ["Namespace//shop", "unmatched"],
+      ],
+    },
+    {
+      name: "autogen-controllers: none keeps controller pod templates out of scope",
+      policy: `apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
   name: p
@@ -709,13 +715,15 @@ spec:
           spec:
             containers:
               - image: "!*:latest"
-`);
-    expect(outcome(e, "Deployment/shop/checkout")).toBe("unmatched");
-    expect(outcome(e, "Pod/shop/catalog")).toBe("blocked");
-  });
-
-  it("CEL policies autogen to pod controllers listed in spec.autogen", () => {
-    const e = run(`apiVersion: policies.kyverno.io/v1
+`,
+      expected: [
+        ["Deployment/shop/checkout", "unmatched"],
+        ["Pod/shop/catalog", "blocked"],
+      ],
+    },
+    {
+      name: "CEL policies autogen to pod controllers listed in spec.autogen",
+      policy: `apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy
 metadata:
   name: p
@@ -731,9 +739,15 @@ spec:
   validations:
     - message: no latest
       expression: "object.spec.containers.all(c, !c.image.endsWith(':latest'))"
-`);
-    expect(outcome(e, "Deployment/shop/checkout")).toBe("passed");
-    expect(outcome(e, "Pod/shop/catalog")).toBe("blocked");
+`,
+      expected: [
+        ["Deployment/shop/checkout", "passed"],
+        ["Pod/shop/catalog", "blocked"],
+      ],
+    },
+  ] as const)("$name", ({ policy, expected }) => {
+    const evaluation = run(policy);
+    expect(expected.map(([id]) => [id, outcome(evaluation, id)])).toEqual(expected);
   });
 
   it("excludeResourceRules on a CEL policy carve out individual resource names", () => {
