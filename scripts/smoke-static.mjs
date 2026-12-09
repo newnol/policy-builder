@@ -3,16 +3,73 @@ import assert from "node:assert/strict";
 
 // Exercise the built site, not the development server. The caller serves dist/client.
 const origin = "http://127.0.0.1:4173";
-const chrome = spawn("google-chrome", ["--headless", "--window-size=1440,950", "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-port=9223", "--user-data-dir=/tmp/policy-builder-chrome", `${origin}/?lang=en`], { stdio: "ignore" });
+const startPage = `${origin}/?lang=en`;
+const devtools = "127.0.0.1:9223";
+// The GitHub Ubuntu runner installs Google Chrome at this absolute path.
+const chrome = spawn(
+  "/usr/bin/google-chrome",
+  ["--headless", "--window-size=1440,950", "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-port=9223", "--user-data-dir=/tmp/policy-builder-chrome", startPage],
+  { env: { ...process.env, PATH: "/usr/bin:/bin" }, stdio: ["ignore", "ignore", "pipe"] },
+);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const systemCode = (code) => typeof code === "string" && /^[A-Z][A-Z0-9_]{0,31}$/.test(code) ? code : "unknown";
+let launchError;
+let launchStderr = "";
+chrome.on("error", (error) => { launchError = systemCode(error.code); });
+chrome.stderr?.setEncoding("utf8").on("data", (chunk) => {
+  launchStderr = (launchStderr + chunk).slice(-4096);
+});
+
+function launchProcessState() {
+  if (launchError) return `process error ${launchError}`;
+  if (chrome.exitCode !== null) return `exit code ${chrome.exitCode}`;
+  if (chrome.signalCode !== null) return `signal ${chrome.signalCode}`;
+  return "process had not exited";
+}
+
+function startupDetails(lastProbe) {
+  // Never emit the stderr itself: Chrome may include local paths, URLs or other environment details.
+  const signatures = [
+    [/DevTools listening on ws:/i, "DevTools reported a listening socket"],
+    [/cannot start http server for devtools|bind\(\) failed|address already in use/i, "listen/bind error"],
+    [/error while loading shared libraries/i, "missing shared library"],
+    [/profile.*in use|failed to create.*singleton/i, "profile lock"],
+    [/sandbox.*(?:not supported|failed)|no usable sandbox/i, "sandbox error"],
+  ].filter(([pattern]) => pattern.test(launchStderr)).map(([, label]) => label);
+  let chromeState = "no stderr";
+  if (signatures.length > 0) chromeState = signatures.join(", ");
+  else if (launchStderr) chromeState = "stderr present; no recognized startup signature";
+  return `${launchProcessState()}; ${lastProbe}; ${chromeState}`;
+}
+
 try {
-  let pages;
+  let page;
+  let lastProbe = "DevTools not queried";
   for (let i = 0; i < 60; i++) {
-    try { pages = await (await fetch("http://127.0.0.1:9223/json")).json(); if (pages.length) break; } catch { /* browser is starting */ }
+    if (launchError || chrome.exitCode !== null || chrome.signalCode !== null) break;
+    try {
+      const response = await fetch(`http://${devtools}/json`);
+      if (!response.ok) {
+        lastProbe = `DevTools HTTP ${response.status}`;
+      } else {
+        const targets = await response.json();
+        lastProbe = Array.isArray(targets)
+          ? `DevTools reachable; expected inspectable app page not found among ${targets.length} target(s)`
+          : "DevTools response was not a target list";
+        if (Array.isArray(targets)) {
+          page = targets.find((target) => target?.type === "page" && target.url === startPage &&
+            typeof target.webSocketDebuggerUrl === "string" &&
+            target.webSocketDebuggerUrl.startsWith(`ws://${devtools}/devtools/page/`));
+          if (page) break;
+        }
+      }
+    } catch (error) {
+      lastProbe = error instanceof SyntaxError ? "DevTools response was not JSON"
+        : `DevTools request failed (${systemCode(error?.cause?.code ?? error?.code)})`;
+    }
     await sleep(250);
   }
-  const page = pages?.find((p) => p.type === "page");
-  assert.ok(page?.webSocketDebuggerUrl, "Chromium did not start");
+  assert.ok(page, `Chromium startup failed: ${startupDetails(lastProbe)}`);
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve, { once: true }); ws.addEventListener("error", reject, { once: true }); });
   let id = 0;
@@ -205,5 +262,5 @@ try {
   console.log("Static app rendered, accepted YAML input, ran the simulation, preserved the draft, reported invalid YAML with a line, showed empty and narrow-viewport states, and no request to any origin carried workspace data during this smoke test.");
   ws.close();
 } finally {
-  chrome.kill("SIGTERM");
+  if (chrome.pid !== undefined && chrome.exitCode === null && chrome.signalCode === null) chrome.kill("SIGTERM");
 }
