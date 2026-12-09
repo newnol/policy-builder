@@ -5,11 +5,12 @@ import { SAMPLE_CONTEXT, SAMPLE_RESOURCES, TEMPLATES } from "@/lib/kyverno/sampl
 import type { Evaluation } from "@/lib/kyverno/types";
 
 const template = (id: string) => TEMPLATES.find((t) => t.id === id)?.yaml ?? "";
-const run = (policy: string): Evaluation => {
-  const out = runEngine({ policy, resources: SAMPLE_RESOURCES, context: SAMPLE_CONTEXT });
+const runOnResources = (policy: string, resources: string, context = ""): Evaluation => {
+  const out = runEngine({ policy, resources, context });
   if (!out.ok) throw new Error(out.errors.map((e) => e.message.en).join("; "));
   return out.evaluation;
 };
+const run = (policy: string): Evaluation => runOnResources(policy, SAMPLE_RESOURCES, SAMPLE_CONTEXT);
 const outcome = (e: Evaluation, id: string) => e.resources.find((r) => r.id === id)?.outcome;
 
 // The policy the project owner pasted: PSS capabilities, Deny, only inside kyverno-demo.
@@ -515,6 +516,15 @@ describe("Input validation and silently dropped documents", () => {
     if (!out.ok) throw new Error("expected ok");
     expect(out.evaluation.score.total).toBe(14);
     expect(out.evaluation.warnings.some((w) => w.en.includes("no kind or metadata.name"))).toBe(true);
+    expect(out.evaluation.complete).toBe(false);
+  });
+
+  it("reports non-object resource documents and List items alongside valid resources", () => {
+    const out = withResources(`${SAMPLE_RESOURCES}\n---\ntext\n---\nkind: List\nitems: [null]\n`);
+    if (!out.ok) throw new Error("expected ok");
+    expect(out.evaluation.score.total).toBe(14);
+    expect(out.evaluation.warnings.some((warning) => warning.en.includes("2 resource values"))).toBe(true);
+    expect(out.evaluation.complete).toBe(false);
   });
 
   it("fails the whole run when any resource document has a YAML error", () => {
@@ -544,6 +554,41 @@ spec:
             labels:
               team: "?*"
 `;
+
+  it.each(["match", "exclude"])("reports an invalid selector under %s as unevaluated", (scope) => {
+    const invalidSelector = `
+              selector:
+                matchExpressions:
+                  - key: team
+                    operator: Bogus`;
+    const policy = scope === "match"
+      ? POD_POLICY(invalidSelector)
+      : POD_POLICY("", `exclude:
+        any:
+          - resources:
+              kinds: [Pod]${invalidSelector}
+      `);
+    const evaluation = run(policy);
+    const pod = evaluation.resources.find((resource) => resource.id === "Pod/payments/fraud-scan");
+    expect(pod?.outcome).toBe("unknown");
+    expect(pod?.results[0]).toMatchObject({
+      status: "error",
+      message: { en: expect.stringContaining(`${scope}.selector.matchExpressions.operator: Bogus`) },
+    });
+    expect(outcome(evaluation, "Namespace//shop")).toBe("unmatched");
+    expect(evaluation.complete).toBe(false);
+  });
+
+  it("reports invalid CEL policy selectors even without a Namespace object", () => {
+    const evaluation = run(PASTED.replace(
+      "matchLabels:\n        kubernetes.io/metadata.name: kyverno-demo",
+      "matchExpressions: [{key: team, operator: Bogus}]",
+    ));
+    const pod = evaluation.resources.find((resource) => resource.id === "Pod/shop/cart");
+    expect(pod?.outcome).toBe("unknown");
+    expect(pod?.results[0]?.message.en).toContain("matchConstraints.namespaceSelector");
+    expect(evaluation.complete).toBe(false);
+  });
 
   it("exclude removes matching resources from the rule's scope", () => {
     const e = run(`apiVersion: kyverno.io/v1
@@ -715,8 +760,8 @@ spec:
   });
 
   it("namespaceSelector falls back to kubernetes.io/metadata.name when the Namespace object is absent", () => {
-    const out = runEngine({
-      policy: `apiVersion: policies.kyverno.io/v1
+    const evaluation = runOnResources(
+      `apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy
 metadata:
   name: p
@@ -733,11 +778,9 @@ spec:
     - message: m
       expression: "false"
 `,
-      resources: `apiVersion: v1\nkind: Pod\nmetadata:\n  name: a\n  namespace: ghost-ns\nspec:\n  containers:\n    - image: nginx:1.2\n`,
-      context: "",
-    });
-    if (!out.ok) throw new Error("expected ok");
-    expect(outcome(out.evaluation, "Pod/ghost-ns/a")).toBe("blocked");
+      `apiVersion: v1\nkind: Pod\nmetadata:\n  name: a\n  namespace: ghost-ns\nspec:\n  containers:\n    - image: nginx:1.2\n`,
+    );
+    expect(outcome(evaluation, "Pod/ghost-ns/a")).toBe("blocked");
   });
 });
 
@@ -762,8 +805,8 @@ describe("Actions, outcomes and score edges", () => {
   });
 
   it("generate rules do not fire for a resource an Enforce rule already blocked", () => {
-    const out = runEngine({
-      policy: `apiVersion: kyverno.io/v1
+    const evaluation = runOnResources(
+      `apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
   name: p
@@ -790,11 +833,9 @@ spec:
         kind: NetworkPolicy
         name: x
 `,
-      resources: `apiVersion: v1\nkind: Namespace\nmetadata:\n  name: shop\n`,
-      context: "",
-    });
-    if (!out.ok) throw new Error("expected ok");
-    const ns = out.evaluation.resources[0];
+      `apiVersion: v1\nkind: Namespace\nmetadata:\n  name: shop\n`,
+    );
+    const ns = evaluation.resources[0];
     expect(ns?.outcome).toBe("blocked");
     expect(ns?.generated).toEqual([]);
   });
@@ -931,9 +972,9 @@ spec:
 
 describe("Resource shapes", () => {
   it("expands v1 List documents into individual resources", () => {
-    const out = runEngine({
-      policy: template("disallow-latest"),
-      resources: `apiVersion: v1
+    const evaluation = runOnResources(
+      template("disallow-latest"),
+      `apiVersion: v1
 kind: List
 items:
   - apiVersion: v1
@@ -953,18 +994,16 @@ items:
       containers:
         - image: nginx:1.2
 `,
-      context: "",
-    });
-    if (!out.ok) throw new Error("expected ok");
-    expect(out.evaluation.resources.map((r) => `${r.id}=${r.outcome}`)).toEqual([
+    );
+    expect(evaluation.resources.map((r) => `${r.id}=${r.outcome}`)).toEqual([
       "Pod/shop/a=blocked",
       "Pod/shop/b=passed",
     ]);
   });
 
   it("treats cluster-scoped kinds as namespace-less and still applies rules to them", () => {
-    const out = runEngine({
-      policy: `apiVersion: kyverno.io/v1
+    const evaluation = runOnResources(
+      `apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
   name: p
@@ -983,28 +1022,24 @@ spec:
             labels:
               x: "?*"
 `,
-      resources: `apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: admin\n`,
-      context: "",
-    });
-    if (!out.ok) throw new Error("expected ok");
-    expect(out.evaluation.resources[0]?.id).toBe("ClusterRole//admin");
-    expect(out.evaluation.resources[0]?.outcome).toBe("blocked");
+      `apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: admin\n`,
+    );
+    expect(evaluation.resources[0]?.id).toBe("ClusterRole//admin");
+    expect(evaluation.resources[0]?.outcome).toBe("blocked");
   });
 
   it("defaults a missing namespace to default", () => {
-    const out = runEngine({
-      policy: template("disallow-latest"),
-      resources: `apiVersion: v1\nkind: Pod\nmetadata:\n  name: lonely\nspec:\n  containers:\n    - image: nginx:1.2\n`,
-      context: "",
-    });
-    if (!out.ok) throw new Error("expected ok");
-    expect(out.evaluation.resources[0]?.id).toBe("Pod/default/lonely");
+    const evaluation = runOnResources(
+      template("disallow-latest"),
+      `apiVersion: v1\nkind: Pod\nmetadata:\n  name: lonely\nspec:\n  containers:\n    - image: nginx:1.2\n`,
+    );
+    expect(evaluation.resources[0]?.id).toBe("Pod/default/lonely");
   });
 
   it("exposes ownerReferences as owners", () => {
-    const out = runEngine({
-      policy: template("disallow-latest"),
-      resources: `apiVersion: v1
+    const evaluation = runOnResources(
+      template("disallow-latest"),
+      `apiVersion: v1
 kind: Pod
 metadata:
   name: owned
@@ -1017,16 +1052,14 @@ spec:
   containers:
     - image: nginx:1.2
 `,
-      context: "",
-    });
-    if (!out.ok) throw new Error("expected ok");
-    expect(out.evaluation.resources[0]?.owners).toEqual([{ kind: "ReplicaSet", name: "rs-1" }]);
+    );
+    expect(evaluation.resources[0]?.owners).toEqual([{ kind: "ReplicaSet", name: "rs-1" }]);
   });
 
   it("evaluates a CronJob's job template as a Pod", () => {
-    const out = runEngine({
-      policy: template("disallow-latest"),
-      resources: `apiVersion: batch/v1
+    const evaluation = runOnResources(
+      template("disallow-latest"),
+      `apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: cj
@@ -1041,18 +1074,16 @@ spec:
             - name: c
               image: busybox:latest
 `,
-      context: "",
-    });
-    if (!out.ok) throw new Error("expected ok");
-    const cj = out.evaluation.resources[0];
+    );
+    const cj = evaluation.resources[0];
     expect(cj?.viaTemplate).toBe(true);
     expect(cj?.outcome).toBe("blocked");
   });
 
   it("verifyImages checks a Deployment's container images and lists them on the result", () => {
-    const out = runEngine({
-      policy: template("verify-images"),
-      resources: `apiVersion: apps/v1
+    const evaluation = runOnResources(
+      template("verify-images"),
+      `apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: d
@@ -1064,10 +1095,9 @@ spec:
         - name: c
           image: docker.io/library/nginx:latest
 `,
-      context: SAMPLE_CONTEXT,
-    });
-    if (!out.ok) throw new Error("expected ok");
-    const d = out.evaluation.resources[0];
+      SAMPLE_CONTEXT,
+    );
+    const d = evaluation.resources[0];
     expect(d?.images).toEqual(["docker.io/library/nginx:latest"]);
     expect(d?.outcome).toBe("blocked");
   });
@@ -1075,9 +1105,9 @@ spec:
 
 describe("Mutate and generate details", () => {
   it("the + anchor never overwrites an existing label", () => {
-    const out = runEngine({
-      policy: template("mutate-defaults"),
-      resources: `apiVersion: v1
+    const evaluation = runOnResources(
+      template("mutate-defaults"),
+      `apiVersion: v1
 kind: Pod
 metadata:
   name: a
@@ -1089,17 +1119,15 @@ spec:
     - name: a
       image: nginx:1.2
 `,
-      context: "",
-    });
-    if (!out.ok) throw new Error("expected ok");
-    const a = out.evaluation.resources[0];
+    );
+    const a = evaluation.resources[0];
     expect(a?.afterYaml).toContain("team: storefront");
     expect(a?.results.find((r) => r.rule === "add-team-label")?.status).toBe("pass");
   });
 
   it("substitutes {{request.object.metadata.name}} and {{request.namespace}} in generate targets", () => {
-    const out = runEngine({
-      policy: `apiVersion: kyverno.io/v1
+    const evaluation = runOnResources(
+      `apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
   name: p
@@ -1115,18 +1143,16 @@ spec:
         name: "{{request.object.metadata.name}}-creds"
         namespace: "{{request.namespace}}"
 `,
-      resources: `apiVersion: v1\nkind: Pod\nmetadata:\n  name: web\n  namespace: shop\nspec:\n  containers:\n    - image: nginx:1.2\n`,
-      context: "",
-    });
-    if (!out.ok) throw new Error("expected ok");
-    const web = out.evaluation.resources[0];
+      `apiVersion: v1\nkind: Pod\nmetadata:\n  name: web\n  namespace: shop\nspec:\n  containers:\n    - image: nginx:1.2\n`,
+    );
+    const web = evaluation.resources[0];
     expect(web?.generated).toEqual([{ kind: "Secret", name: "web-creds" }]);
     expect(web?.results[0]?.message.en).toContain("namespace shop");
   });
 
   it("redacts stringData from Secret mutation previews too", () => {
-    const out = runEngine({
-      policy: `apiVersion: kyverno.io/v1
+    const evaluation = runOnResources(
+      `apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
   name: p
@@ -1143,11 +1169,9 @@ spec:
             labels:
               x: "1"
 `,
-      resources: `apiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n  namespace: shop\nstringData:\n  password: hunter2\n`,
-      context: "",
-    });
-    if (!out.ok) throw new Error("expected ok");
-    const s = out.evaluation.resources[0];
+      `apiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n  namespace: shop\nstringData:\n  password: hunter2\n`,
+    );
+    const s = evaluation.resources[0];
     expect(s?.afterYaml).toBeDefined();
     expect(s?.afterYaml).not.toContain("hunter2");
     expect(s?.afterYaml).not.toMatch(/^stringData:/m);
