@@ -1,0 +1,131 @@
+# Hardened simulation-only derivative; resource bounds and token automount
+# are the only changes to the Pod specifications.
+# Source: https://github.com/kyverno/policies/blob/39ad3cebdfcd9da4cd8129f36ae9b0f4016d5d27/best-practices-vpol/require-labels/.kyverno-test/resource.yaml
+# License: Apache-2.0 (The Kyverno Authors).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: exception-labels
+  namespace: test
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: nginx
+      image: nginx:1.12
+      resources:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+          ephemeral-storage: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+          ephemeral-storage: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: badpod01
+  namespace: test
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: nginx
+      image: nginx:1.12
+      resources:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+          ephemeral-storage: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+          ephemeral-storage: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: badpod02
+  namespace: test
+  labels:
+    my.io/foo: bar
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: nginx
+      image: nginx:1.12
+      resources:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+          ephemeral-storage: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+          ephemeral-storage: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: goodpod01
+  namespace: test
+  labels:
+    app.kubernetes.io/name: nginx
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: nginx
+      image: nginx:1.12
+      resources:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+          ephemeral-storage: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+          ephemeral-storage: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: badpod03
+  labels:
+    app.kubernetes.io/name: ''
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: nginx
+      image: nginx:1.12
+      resources:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+          ephemeral-storage: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+          ephemeral-storage: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: goodpod02
+  namespace: test
+  labels:
+    foo: bar
+    app.kubernetes.io/name: nginx
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: nginx
+      image: nginx:1.12
+      resources:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+          ephemeral-storage: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+          ephemeral-storage: 128Mi

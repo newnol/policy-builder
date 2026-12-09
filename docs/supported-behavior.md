@@ -92,3 +92,31 @@ Policies are vendored from [kyverno/policies at 39ad3ce](https://github.com/kyve
 **What has been checked:** one compliant and one violating CREATE fixture for each of the 34 unique policies, compared with their pinned upstream fixture expectations. Eight violating fixtures produce an Audit finding in this simulator (four Baseline and four additional Restricted). The other 26, including all 15 Best Practices violations, need Kyverno's CEL exception variables and explicitly return **Not simulated**, not Pass. Of the 34 compliant fixtures, 33 pass and the modern CronJob is correctly out of scope for the deprecated-API control. A pass on one input does not imply full policy support or cluster compliance.
 
 Only ordinary CREATE is simulated. UPDATE, subresources (including ephemeral-container updates), real request identity, live lookups and exception admission behavior are not covered by these examples. Deployment controls, policy-level exception data and non-CREATE behavior need separate upstream validation. The [pack matrix](../src/test/fixtures/pack-matrix.ts) records the expected outcomes without rewriting the upstream YAML.
+
+### Pinned Require Labels demo evaluator
+
+The separate `runPinnedRequireLabelsDemo` evaluator reads only the bundled
+`require-labels` policy, six derived Pods, and one exact matching exception from
+[kyverno/policies at 39ad3ce](https://github.com/kyverno/policies/tree/39ad3cebdfcd9da4cd8129f36ae9b0f4016d5d27/best-practices-vpol/require-labels),
+under the [Apache-2.0 license](../public/licenses/kyverno-policies-Apache-2.0.txt).
+The six Pods are a hardened derivative: their names, namespaces, labels and
+expected outcomes are unchanged, while CPU, memory and ephemeral storage are
+bounded and service-account token automount is disabled. The pinned CEL policy,
+exception and upstream test expectations are unchanged. The demo does not accept
+workspace YAML or exception values. It changes no saved
+objects and is not a new mode of the workspace simulator.
+
+With exception data not supplied, the four missing/empty-label cases remain
+Unknown. With an explicitly empty example set all four are audited. With the
+pinned exception only `test/exception-labels` changes from an Audit finding to
+Pass; the label is still absent. These are simulated rule outcomes, not
+admission decisions or a claim about cluster configuration. The fixed fixture
+results were verified with the official offline Kyverno CLI v1.19.1 for both
+the untouched upstream fixtures and the hardened demo inputs. The wider
+CEL exception API remains outside workspace support.
+
+Open **Examples → Compare sample exceptions: require-labels**, then choose
+**Run demo comparison** to see how the three bundled scenarios differ for the
+target Pod and a second Pod with the same missing label. The comparison runs in
+the browser and neither loads nor changes workspace YAML, normal **Save & run**
+results, or workspace exports. An Audit finding does not block a Pod.
