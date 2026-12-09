@@ -12,6 +12,13 @@ export function namespaceInputIndeterminate(match: boolean | string): boolean {
   return match === `namespaceSelector: ${CONFLICT}` || match === `namespaceSelector: ${MISSING}`;
 }
 
+function compareSnapshotKeys(left: string, right: string): number {
+  const alphabetical = left.localeCompare(right, "en");
+  if (alphabetical !== 0 || left === right) return alphabetical;
+  // Distinct strings can compare equal under collation. Order those by code units.
+  return left < right ? -1 : 1;
+}
+
 export function rememberNamespace(
   index: NamespaceSnapshots,
   name: string,
@@ -22,12 +29,12 @@ export function rememberNamespace(
   }) as NamespaceLabels;
   const signature = JSON.stringify(
     Object.keys(snapshot)
-      .sort()
+      .sort(compareSnapshotKeys)
       .map((key) => [key, snapshot[key]]),
   );
-  let candidates = index.get(name);
-  if (!candidates) index.set(name, (candidates = new Map()));
-  candidates.set(signature, snapshot);
+  const candidates = index.get(name);
+  if (candidates) candidates.set(signature, snapshot);
+  else index.set(name, new Map([[signature, snapshot]]));
 }
 
 /** Compare the result of the whole supported selector, not whether unrelated labels differ. */

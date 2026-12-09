@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import { runEngine } from "@/lib/kyverno/engine";
+import { rememberNamespace, type NamespaceSnapshots } from "@/lib/kyverno/namespace-context";
 import type { Obj } from "@/lib/kyverno/types";
 
 const ns = (stage: string, side: string, name = "demo") => ({
@@ -249,5 +250,11 @@ describe("Namespace selector consensus from pasted snapshots", () => {
         [demo, orderedNs[0]!, orderedNs[0]!],
       ).resources[0]?.outcome,
     ).toBe("passed");
+  });
+  it("deduplicates identical label maps regardless of field order, even for collation ties", () => {
+    const snapshots: NamespaceSnapshots = new Map();
+    rememberNamespace(snapshots, "demo", { é: "precomposed", "e\u0301": "decomposed" });
+    rememberNamespace(snapshots, "demo", { "e\u0301": "decomposed", é: "precomposed" });
+    expect(snapshots.get("demo")?.size).toBe(1);
   });
 });

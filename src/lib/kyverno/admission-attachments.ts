@@ -328,19 +328,29 @@ export function resolveParams(
 }
 
 type Block = (block: unknown, forExclude: boolean) => Match;
-function blockProblem(block: unknown): string | null {
-  if (!isObj(block)) return "match / exclude";
-  if ("any" in block || "all" in block) {
-    if (Object.keys(block).length !== 1) return "match / exclude";
-    const items = block["any"] ?? block["all"];
-    if (
-      !Array.isArray(items) ||
-      !items.length ||
-      items.some((f) => !isObj(f) || has(f, "any") || has(f, "all"))
-    )
-      return "match / exclude";
-    return items.map((f) => blockProblem(f)).find(Boolean) ?? null;
-  }
+function combinedBlockProblem(block: Obj): string | null {
+  const items = block["any"] ?? block["all"];
+  if (
+    Object.keys(block).length !== 1 ||
+    !Array.isArray(items) ||
+    !items.length ||
+    items.some((f) => !isObj(f) || has(f, "any") || has(f, "all"))
+  )
+    return "match / exclude";
+  return items.map(blockProblem).find(Boolean) ?? null;
+}
+
+function resourceSelectorProblem(resources: Obj): string | null {
+  const objectSelector = resources["selector"];
+  if (objectSelector !== undefined && selectorProblem(objectSelector, true))
+    return "resources.selector";
+  const namespaceSelector = resources["namespaceSelector"];
+  if (namespaceSelector !== undefined && selectorProblem(namespaceSelector, true))
+    return "resources.namespaceSelector";
+  return null;
+}
+
+function leafBlockProblem(block: Obj): string | null {
   if (
     !only(block, ["resources", "subjects", "roles", "clusterRoles"]) ||
     !isObj(block["resources"])
@@ -370,14 +380,26 @@ function blockProblem(block: unknown): string | null {
     return "annotations";
   if (strings(r["kinds"]) && r["kinds"].some((k) => k.includes("/")))
     return "resources.kinds: qualified kinds";
-  if (r["selector"] !== undefined && selectorProblem(r["selector"], true))
-    return "resources.selector";
-  if (
-    r["namespaceSelector"] !== undefined &&
-    selectorProblem(r["namespaceSelector"], true)
-  )
-    return "resources.namespaceSelector";
-  return null;
+  return resourceSelectorProblem(r);
+}
+
+function blockProblem(block: unknown): string | null {
+  if (!isObj(block)) return "match / exclude";
+  if ("any" in block || "all" in block) return combinedBlockProblem(block);
+  return leafBlockProblem(block);
+}
+
+function exceptionShapeProblem(e: Obj, s: Obj): string | null {
+  if (!meta(e)["name"]) return "metadata.name";
+  const invalidMatch = blockProblem(s["match"]);
+  if (invalidMatch || s["exclude"] === undefined) return invalidMatch;
+  return blockProblem(s["exclude"]);
+}
+
+function exceptionUncertainty(s: Obj, match: Match, exclude: Match): string | null {
+  if (typeof match === "string") return `match.${match}`;
+  if (typeof exclude === "string") return `exclude.${exclude}`;
+  return only(s, ["match", "exclude", "exceptions", "background"]) ? null : "conditions / filters";
 }
 
 export function exceptionFor(
@@ -404,10 +426,7 @@ export function exceptionFor(
     )
       continue;
     const id = `${meta(e)["namespace"] ?? "default"}/${meta(e)["name"] ?? "?"}`;
-    const invalid = !meta(e)["name"]
-      ? "metadata.name"
-      : blockProblem(s["match"]) ||
-        (s["exclude"] !== undefined ? blockProblem(s["exclude"]) : null);
+    const invalid = exceptionShapeProblem(e, s);
     if (invalid) {
       pending = `PolicyException ${id}: ${invalid}`;
       continue;
@@ -415,12 +434,8 @@ export function exceptionFor(
     const m = block(s["match"], false),
       x = block(s["exclude"], true);
     if (m === false || x === true) continue;
-    if (
-      typeof m === "string" ||
-      typeof x === "string" ||
-      !only(s, ["match", "exclude", "exceptions", "background"])
-    ) {
-      const reason = typeof m === "string" ? `match.${m}` : typeof x === "string" ? `exclude.${x}` : "conditions / filters";
+    const reason = exceptionUncertainty(s, m, x);
+    if (reason) {
       pending = `PolicyException ${id}: ${reason}`;
       continue;
     }

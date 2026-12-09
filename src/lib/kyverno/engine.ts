@@ -131,7 +131,9 @@ interface Unit {
 const namespaceLabelsFor = (o: Obj, ns: string, env: Env): Record<string, string> | null => {
   if (kindOf(o) === "Namespace" || !ns) return null;
   const snapshots = env.nsLabels.get(ns);
-  return snapshots ? (snapshots.size === 1 ? snapshots.values().next().value ?? null : null) : { [NAMESPACE_NAME]: ns };
+  if (!snapshots) return { [NAMESPACE_NAME]: ns };
+  if (snapshots.size !== 1) return null;
+  return snapshots.values().next().value ?? null;
 };
 
 function ambiguousNamespaceObject(o: Obj, ns: string, env: Env, nodes: unknown[]): boolean {
@@ -157,10 +159,7 @@ function kindMatches(spec: string, kind: string): boolean {
   return glob(seg, kind);
 }
 
-function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude: boolean, ignoreInvalidSelectors = false): FilterMatch {
-  if (!isObj(filter)) return false;
-  const r = filter["resources"];
-  if (!isObj(r)) return !forExclude || userFilterField(filter) !== undefined;
+function matchesResourceIdentity(r: Obj, o: Obj, ns: string): boolean {
   const kinds = strings(r["kinds"]);
   if (kinds.length && !kinds.some((k) => kindMatches(k, kindOf(o)))) return false;
   const names = [...strings(r["names"]), ...(typeof r["name"] === "string" ? [r["name"]] : [])];
@@ -169,20 +168,28 @@ function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude
   const namespaces = strings(r["namespaces"]);
   if (namespaces.length && !namespaces.some((n) => glob(n, where))) return false;
   const ops = strings(r["operations"]);
-  if (ops.length && !ops.includes("CREATE")) return false;
-  const selectorMatches = (selector: unknown, labels: Record<string, string> | null) =>
-    (ignoreInvalidSelectors && invalidSelectorExpression(selector) !== null) ||
-    (labels !== null && matchSelector(selector, labels));
-  if (r["selector"] !== undefined && !selectorMatches(r["selector"], labelsOf(o))) return false;
-  const ann = r["annotations"];
-  if (isObj(ann)) {
-    const have = dig(o, "metadata", "annotations");
-    for (const [k, v] of Object.entries(ann)) {
-      const got = isObj(have) ? have[k] : undefined;
-      if (got === undefined || !glob(String(v), String(got))) return false;
-    }
-  }
-  const namespaceSelector = r["namespaceSelector"];
+  return !ops.length || ops.includes("CREATE");
+}
+
+function matchesAnnotations(expected: unknown, actual: unknown): boolean {
+  if (!isObj(expected)) return true;
+  return Object.entries(expected).every(([key, pattern]) => {
+    const value = isObj(actual) ? actual[key] : undefined;
+    return value !== undefined && glob(String(pattern), String(value));
+  });
+}
+
+function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude: boolean, ignoreInvalidSelectors = false): FilterMatch {
+  if (!isObj(filter)) return false;
+  const resources = filter["resources"];
+  if (!isObj(resources)) return !forExclude || userFilterField(filter) !== undefined;
+  if (!matchesResourceIdentity(resources, o, ns)) return false;
+  const selector = resources["selector"];
+  const skipInvalid = ignoreInvalidSelectors && invalidSelectorExpression(selector) !== null;
+  if (selector !== undefined && !skipInvalid && !matchSelector(selector, labelsOf(o))) return false;
+  if (!matchesAnnotations(resources["annotations"], dig(o, "metadata", "annotations"))) return false;
+
+  const namespaceSelector = resources["namespaceSelector"];
   return namespaceSelector === undefined ? true : matchKyvernoNamespace(namespaceSelector, o, ns, env, ignoreInvalidSelectors, false);
 }
 
