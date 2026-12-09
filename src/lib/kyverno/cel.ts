@@ -17,6 +17,31 @@ export function celEval(expression: string, context: Record<string, unknown>): u
 
 export const celError = (e: unknown): string => (e instanceof Error ? (e.message.split("\n")[0] ?? e.message) : String(e));
 
+/** A parsed literal false is independent of every admission input. */
+export function isCelLiteralFalse(expression: string): boolean {
+  try {
+    const ast = environment().parse(expression).ast;
+    return ast.op === "value" && ast.args === false;
+  } catch {
+    return false;
+  }
+}
+
+/** Recognize actual CEL identifiers, not string literals or field names. */
+export function usesCelIdentifier(expression: string, identifier: string): boolean {
+  const contains = (node: unknown): boolean => {
+    if (Array.isArray(node)) return node.some(contains);
+    if (!node || typeof node !== "object" || !("op" in node) || !("args" in node)) return false;
+    if (node.op === "id") return node.args === identifier;
+    return node.op !== "value" && contains(node.args);
+  };
+  try {
+    return contains(environment().parse(expression).ast);
+  } catch {
+    return false; // The evaluator handles invalid CEL expressions independently.
+  }
+}
+
 const knownRequestFields = new Set(["operation", "name", "namespace", "dryRun", "kind"]);
 const unsupportedRoots = new Set(["request", "namespaceObject", "authorizer"]);
 

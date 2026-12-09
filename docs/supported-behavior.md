@@ -61,6 +61,8 @@ The simulator compares literal scalars and common quantities (e.g. `128Mi`) and 
 
 Inputs with the same kind, namespace and name are separate examples, never merged into one result. Each gets a numbered row and keeps its own verdict on the map and in the resource list. They are not evidence that both objects coexist in one cluster. A result points to its exact saved YAML row; if that source file was edited, save and run again before jumping to the row.
 
+If multiple supplied core/v1 Namespace manifests share a name, each distinct label snapshot remains a candidate for a workload in that namespace. A supported namespace selector keeps its result if all snapshots match or all reject it; differing results are **not simulated** rather than using whatever was pasted last. This applies to classic match/exclude, native VAP and binding selectors, Kyverno CEL policy selectors, and classic PolicyExceptions. Without a saved Namespace only the built-in namespace name label is known. Arbitrary CEL using `namespaceObject` is not evaluated across conflicting label snapshots. A literal `false` CEL match condition can still keep such a resource out of scope without evaluating the ambiguous context.
+
 ## Secret mutation previews
 
 Engine mutation results omit top-level Secret `data` and `stringData` from before/after YAML. A changed payload is shown only as its field name, without keys or values. The simulated object still includes its payload for subsequent rules. This is preview redaction, not workspace sanitization: editor input and exported workspaces preserve source YAML, and policy messages or other fields can contain sensitive text.
