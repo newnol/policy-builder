@@ -32,7 +32,7 @@ export const DICT = {
   save: l("Lưu & chạy", "Save & run"),
   unsaved: l("Có thay đổi chưa lưu", "Unsaved changes"),
   applied: l("Đã áp dụng", "Applied"),
-  errTitle: l("Chưa chạy được. Bên phải vẫn là kết quả của lần lưu trước.", "Could not run. The right side still shows the last saved result."),
+  errTitle: l("Chưa chạy được. Kết quả vẫn là của lần chạy thành công trước.", "Could not run. Results still show the last successful run."),
   line: l("dòng", "line"),
   score: l("Điểm tuân thủ", "Compliance score"),
   scoreNone: l("Không tài nguyên nào nằm trong phạm vi policy.", "No resource is in the policy's scope."),

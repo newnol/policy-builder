@@ -1,7 +1,7 @@
 import { ClientOnly } from "@tanstack/react-router";
 import { Check, Play, PanelLeft, PanelLeftClose, PanelLeftOpen, Database, Server, Globe, BarChart3, Boxes, RotateCcw, FolderOpen, Download, Upload, ChevronDown, FileCode2, FilePlus2, Search, ShieldCheck } from "lucide-react";
 import { workloadIcon } from "@/lib/kyverno/workload-icon";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { inputOccurrenceLabel, makeT, type DictKey } from "@/lib/i18n";
@@ -46,6 +46,7 @@ import type {
 import { cn } from "@/lib/utils";
 import { ACTION_LABEL, OUTCOME_META, OUTCOMES, Panel, Segmented, STATUS_META, TYPE_LABEL } from "./parts";
 import { WorkspaceFiles } from "./WorkspaceFiles";
+import type { RevealLineRequest } from "./YamlEditor";
 
 const ClusterMap = lazy(() => import("@/components/scene/ClusterMap"));
 const YamlEditor = lazy(() => import("./YamlEditor"));
@@ -125,7 +126,7 @@ export function Studio({ lang, onLang }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(() => mostSevere(evaluation?.resources ?? []));
   const [reveal, setReveal] = useState<{ resource: Pick<ResourceResult, "kind" | "name" | "namespace">; request: number } | null>(null);
   const [revealRule, setRevealRule] = useState<{ policy: string; rule: string; request: number } | null>(null);
-  const [revealLine, setRevealLine] = useState<{ line: number; request: number; path?: string } | null>(null);
+  const [revealLine, setRevealLine] = useState<RevealLineRequest | null>(null);
   const [resourceLocationUnavailable, setResourceLocationUnavailable] = useState(false);
   const [editorOpen, setEditorOpen] = useState(true);
   const [editorWidth, setEditorWidth] = useState(46);
@@ -348,6 +349,24 @@ export function Studio({ lang, onLang }: Props) {
     setLastTemplateAdditions([]);
     setTemplateNotice({ kind: "undone", count });
     examplesButton.current?.focus();
+  };
+
+  const consumeErrorFocus = useCallback((completed: RevealLineRequest) => {
+    // A keyed editor can finish loading after a newer jump was requested.
+    // Clear only the exact request that successfully focused its document.
+    setRevealLine((pending) => pending === completed ? null : pending);
+  }, []);
+
+  const cancelErrorFocus = () => {
+    setRevealLine((pending) => pending?.focus ? null : pending);
+  };
+  const selectEditorTab = (nextTab: Source) => {
+    cancelErrorFocus();
+    setTab(nextTab);
+  };
+  const selectEditorPath = (path: string) => {
+    cancelErrorFocus();
+    setActivePaths((prev) => ({ ...prev, [tab]: path }));
   };
 
   const addFileInTab = () => {
@@ -662,7 +681,7 @@ export function Studio({ lang, onLang }: Props) {
                   <Segmented<Source>
                     label={t("editorAria")}
                     value={tab}
-                    onChange={setTab}
+                    onChange={selectEditorTab}
                     options={SOURCES.map((s) => ({ value: s, label: t(`tab_${s}`) }))}
                   />
                 )}
@@ -716,6 +735,44 @@ export function Studio({ lang, onLang }: Props) {
                   </Button>
                 </div>
               </div>
+              {errors.length > 0 && (
+                <div role="alert" className="border-b border-block/30 bg-block/8 px-3.5 py-2.5 text-xs">
+                  <p className="font-medium text-block">{t("errTitle")}</p>
+                  <ul className="mt-1 max-h-32 space-y-1 overflow-auto break-words">
+                    {errors.map((e, i) => {
+                      const lineNum = e.localLine ?? e.line;
+                      const text = `${t(`tab_${e.source}`)}${e.filePath ? ` · ${e.filePath}` : ""}${lineNum ? ` (${t("line")} ${lineNum})` : ""}: ${e.message[lang]}`;
+                      return (
+                        <li key={i} className="font-mono">
+                          {e.filePath ? (
+                            <button
+                              type="button"
+                              className="max-w-full cursor-pointer text-left break-words underline decoration-dotted underline-offset-2 hover:text-primary"
+                              onClick={() => {
+                                setTab(e.source);
+                                setActivePaths((prev) => ({ ...prev, [e.source]: e.filePath! }));
+                                setEditorOpen(true);
+                                setReveal(null);
+                                setRevealRule(null);
+                                setRevealLine((prev) => ({
+                                  line: lineNum ?? 1,
+                                  request: (prev?.request ?? 0) + 1,
+                                  path: e.filePath!,
+                                  focus: true,
+                                }));
+                              }}
+                            >
+                              {text}
+                            </button>
+                          ) : (
+                            text
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
               {sampleWorkspace && (
                 <p className="border-b bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
                   <strong className="mr-1.5 font-semibold text-foreground">{t("studioSample")}</strong>
@@ -818,8 +875,8 @@ export function Studio({ lang, onLang }: Props) {
                     errorPaths={errorPaths}
                     lang={lang}
                     t={t}
-                    onChangeTab={setTab}
-                    onSelect={(path) => setActivePaths((prev) => ({ ...prev, [tab]: path }))}
+                    onChangeTab={selectEditorTab}
+                    onSelect={selectEditorPath}
                     onAdd={addFileInTab}
                     onToggleEnabled={(path) => {
                       const next = toggleWorkspaceFile(latestFiles.current, path);
@@ -891,6 +948,7 @@ export function Studio({ lang, onLang }: Props) {
                             reveal={tab === "resources" ? reveal : null}
                             revealRule={tab === "policy" ? revealRule : null}
                             revealLine={revealLine?.path && revealLine.path !== activeFile.path ? null : revealLine}
+                            onRevealFocus={consumeErrorFocus}
                             label={t(`tab_${tab}`)}
                             value={activeFile.content}
                             onChange={(value) => setFiles((prev) => updateWorkspaceFileContent(prev, activeFile.path, value))}
@@ -910,39 +968,6 @@ export function Studio({ lang, onLang }: Props) {
                   </div>
                 </div>
               </div>
-              {errors.length > 0 && (
-                <div role="alert" className="border-t border-block/30 bg-block/8 px-3.5 py-2.5 text-xs">
-                  <p className="font-medium text-block">{t("errTitle")}</p>
-                  <ul className="mt-1 space-y-0.5">
-                    {errors.map((e, i) => {
-                      const lineNum = e.localLine ?? e.line;
-                      const text = `${t(`tab_${e.source}`)}${e.filePath ? ` · ${e.filePath}` : ""}${lineNum ? ` (${t("line")} ${lineNum})` : ""}: ${e.message[lang]}`;
-                      return (
-                        <li key={i} className="font-mono">
-                          {e.filePath ? (
-                            <button
-                              type="button"
-                              className="cursor-pointer text-left underline decoration-dotted underline-offset-2 hover:text-primary"
-                              onClick={() => {
-                                setTab(e.source);
-                                setActivePaths((prev) => ({ ...prev, [e.source]: e.filePath! }));
-                                setEditorOpen(true);
-                                setReveal(null);
-                                setRevealRule(null);
-                                setRevealLine((prev) => ({ line: lineNum ?? 1, request: (prev?.request ?? 0) + 1 }));
-                              }}
-                            >
-                              {text}
-                            </button>
-                          ) : (
-                            text
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              )}
             </section>
           </div>
         </section>

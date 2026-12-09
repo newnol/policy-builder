@@ -15,6 +15,13 @@ const theme = EditorView.theme({
   ".cm-activeLineGutter": { backgroundColor: "var(--accent)" },
 });
 
+export interface RevealLineRequest {
+  line: number;
+  request: number;
+  path?: string;
+  focus?: boolean;
+}
+
 export default function YamlEditor({
   value,
   onChange,
@@ -23,6 +30,7 @@ export default function YamlEditor({
   reveal,
   revealRule,
   revealLine,
+  onRevealFocus,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -30,7 +38,8 @@ export default function YamlEditor({
   label: string;
   reveal?: { resource: Pick<ResourceResult, "kind" | "name" | "namespace">; request: number } | null;
   revealRule?: (RuleIdentity & { request: number }) | null;
-  revealLine?: { line: number; request: number } | null;
+  revealLine?: RevealLineRequest | null;
+  onRevealFocus?: (request: RevealLineRequest) => void;
 }) {
   const [view, setView] = useState<EditorView | null>(null);
   const save = useRef(onSave);
@@ -70,7 +79,13 @@ export default function YamlEditor({
       selection: { anchor: offset },
       effects: EditorView.scrollIntoView(offset, { y: "center" }),
     });
-  }, [view, reveal, revealRule, revealLine]);
+    // Only an explicit error-line link should move focus into the editor.
+    // Ordinary save shortcuts and passive rule/resource reveals leave focus alone.
+    if (!reveal && !revealRule && revealLine?.focus) {
+      view.focus();
+      if (view.hasFocus) onRevealFocus?.(revealLine);
+    }
+  }, [view, reveal, revealRule, revealLine, onRevealFocus]);
 
   return (
     <CodeMirror
