@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { computeScore, filterPolicyDocs, listPolicies, runEngine } from "@/lib/kyverno/engine";
-import { matchPattern } from "@/lib/kyverno/pattern";
+import { computeScore, filterPolicyDocs, listPolicies, plural, runEngine } from "@/lib/kyverno/engine";
+import { glob, matchPattern, matchSelector, quantity } from "@/lib/kyverno/pattern";
 import { SAMPLE_CONTEXT, SAMPLE_RESOURCES, TEMPLATES } from "@/lib/kyverno/samples";
 import type { Evaluation } from "@/lib/kyverno/types";
 
 const template = (id: string) => TEMPLATES.find((t) => t.id === id)?.yaml ?? "";
-const run = (policy: string): Evaluation => {
-  const out = runEngine({ policy, resources: SAMPLE_RESOURCES, context: SAMPLE_CONTEXT });
+const runOnResources = (policy: string, resources: string, context = ""): Evaluation => {
+  const out = runEngine({ policy, resources, context });
   if (!out.ok) throw new Error(out.errors.map((e) => e.message.en).join("; "));
   return out.evaluation;
 };
+const run = (policy: string): Evaluation => runOnResources(policy, SAMPLE_RESOURCES, SAMPLE_CONTEXT);
 const outcome = (e: Evaluation, id: string) => e.resources.find((r) => r.id === id)?.outcome;
 
 // The policy the project owner pasted: PSS capabilities, Deny, only inside kyverno-demo.
@@ -480,5 +481,755 @@ data:
     const untouched = out.evaluation.resources.filter((r) => !r.mutated);
     expect(untouched.length).toBeGreaterThan(0);
     for (const r of untouched) expect(r.afterYaml).toBeUndefined();
+  });
+});
+
+describe("Input validation and silently dropped documents", () => {
+  const withResources = (resources: string, policy = template("disallow-latest")) =>
+    runEngine({ policy, resources, context: SAMPLE_CONTEXT });
+
+  it("rejects an empty policy buffer", () => {
+    expect(withResources(SAMPLE_RESOURCES, "").ok).toBe(false);
+  });
+
+  it("rejects a policy buffer with only unsupported kinds", () => {
+    const out = withResources(
+      SAMPLE_RESOURCES,
+      `apiVersion: example.io/v1\nkind: Exotic\nmetadata:\n  name: x\n`,
+    );
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.errors[0]?.message.en).toContain("No policy");
+  });
+
+  it("rejects empty resources and resource documents without kind or metadata.name", () => {
+    expect(withResources("").ok).toBe(false);
+    expect(withResources("just a string\n---\nnull\n").ok).toBe(false);
+    expect(
+      withResources(`apiVersion: v1\nkind: Pod\nmetadata:\n  namespace: shop\nspec:\n  containers:\n    - image: nginx:latest\n`).ok,
+    ).toBe(false);
+  });
+
+  it("warns instead of silently dropping a nameless resource next to valid ones", () => {
+    const out = withResources(
+      `${SAMPLE_RESOURCES}\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  namespace: shop\nspec:\n  containers:\n    - image: nginx:1.2\n`,
+    );
+    if (!out.ok) throw new Error("expected ok");
+    expect(out.evaluation.score.total).toBe(14);
+    expect(out.evaluation.warnings.some((w) => w.en.includes("no kind or metadata.name"))).toBe(true);
+    expect(out.evaluation.complete).toBe(false);
+  });
+
+  it("reports non-object resource documents and List items alongside valid resources", () => {
+    const out = withResources(`${SAMPLE_RESOURCES}\n---\ntext\n---\nkind: List\nitems: [null]\n`);
+    if (!out.ok) throw new Error("expected ok");
+    expect(out.evaluation.score.total).toBe(14);
+    expect(out.evaluation.warnings.some((warning) => warning.en.includes("2 resource values"))).toBe(true);
+    expect(out.evaluation.complete).toBe(false);
+  });
+
+  it("fails the whole run when any resource document has a YAML error", () => {
+    const out = withResources(`${SAMPLE_RESOURCES}\n---\nkind: [oops`);
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.errors.some((e) => e.source === "resources")).toBe(true);
+  });
+});
+
+describe("Match and exclude semantics", () => {
+  const POD_POLICY = (extra: string, ruleExtra = "") => `apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: p
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: r
+      match:
+        any:
+          - resources:
+              kinds: [Pod]${extra}
+      ${ruleExtra}validate:
+        message: m
+        pattern:
+          metadata:
+            labels:
+              team: "?*"
+`;
+
+  it.each(["match", "exclude"])("reports an invalid selector under %s as unevaluated", (scope) => {
+    const invalidSelector = `
+              selector:
+                matchExpressions:
+                  - key: team
+                    operator: Bogus`;
+    const policy = scope === "match"
+      ? POD_POLICY(invalidSelector)
+      : POD_POLICY("", `exclude:
+        any:
+          - resources:
+              kinds: [Pod]${invalidSelector}
+      `);
+    const evaluation = run(policy);
+    const pod = evaluation.resources.find((resource) => resource.id === "Pod/payments/fraud-scan");
+    expect(pod?.outcome).toBe("unknown");
+    expect(pod?.results[0]).toMatchObject({
+      status: "error",
+      message: { en: expect.stringContaining(`${scope}.selector.matchExpressions.operator: Bogus`) },
+    });
+    expect(outcome(evaluation, "Namespace//shop")).toBe("unmatched");
+    expect(evaluation.complete).toBe(false);
+  });
+
+  it("reports invalid CEL policy namespace selectors", () => {
+    const evaluation = run(PASTED.replace(
+      "matchLabels:\n        kubernetes.io/metadata.name: kyverno-demo",
+      "matchExpressions: [{key: team, operator: Bogus}]",
+    ));
+    const pod = evaluation.resources.find((resource) => resource.id === "Pod/shop/cart");
+    expect(pod?.outcome).toBe("unknown");
+    expect(pod?.results[0]?.message.en).toContain("matchConstraints.namespaceSelector");
+    expect(evaluation.complete).toBe(false);
+  });
+
+  it("exclude removes matching resources from the rule's scope", () => {
+    const e = run(`apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: p
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: r
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: ["shop"]
+      validate:
+        message: m
+        pattern:
+          metadata:
+            labels:
+              team: "?*"
+`);
+    expect(outcome(e, "Pod/shop/cart")).toBe("unmatched");
+    expect(outcome(e, "Pod/payments/fraud-scan")).toBe("blocked");
+  });
+
+  it("namespaces filters accept wildcards", () => {
+    const e = run(POD_POLICY(`\n              namespaces: ["kyverno-*"]`));
+    expect(outcome(e, "Pod/kyverno-demo/batch")).toBe("passed");
+    expect(outcome(e, "Pod/shop/cart")).toBe("unmatched");
+  });
+
+  it("annotations filters only match resources carrying those annotations", () => {
+    const e = run(POD_POLICY(`\n              annotations:\n                skip-policy: "true"`));
+    expect(outcome(e, "Pod/shop/cart")).toBe("unmatched");
+  });
+
+  it("operations that do not include CREATE never fire (the engine simulates CREATE)", () => {
+    const e = run(POD_POLICY(`\n              operations: [DELETE]`));
+    expect(outcome(e, "Pod/shop/cart")).toBe("unmatched");
+    expect(e.score.value).toBeNull();
+  });
+
+  it.each([
+    {
+      name: "anyPattern passes when any alternative matches",
+      policy: `apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: p
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: r
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: m
+        anyPattern:
+          - metadata:
+              labels:
+                team: "?*"
+          - metadata:
+              annotations:
+                exempt: "true"
+`,
+      expected: [
+        ["Pod/kyverno-demo/web", "passed"],
+        ["Pod/payments/fraud-scan", "blocked"],
+      ],
+    },
+    {
+      name: "a namespaced Policy applies only inside its own namespace and never to Namespace objects",
+      policy: `apiVersion: kyverno.io/v1
+kind: Policy
+metadata:
+  name: p
+  namespace: shop
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: r
+      match:
+        any:
+          - resources:
+              kinds: [Pod, Namespace]
+      validate:
+        message: m
+        pattern:
+          metadata:
+            labels:
+              team: "?*"
+`,
+      expected: [
+        ["Pod/shop/search", "blocked"],
+        ["Pod/kyverno-demo/batch", "unmatched"],
+        ["Namespace//shop", "unmatched"],
+      ],
+    },
+    {
+      name: "autogen-controllers: none keeps controller pod templates out of scope",
+      policy: `apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: p
+  annotations:
+    pod-policies.kyverno.io/autogen-controllers: none
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: r
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: m
+        pattern:
+          spec:
+            containers:
+              - image: "!*:latest"
+`,
+      expected: [
+        ["Deployment/shop/checkout", "unmatched"],
+        ["Pod/shop/catalog", "blocked"],
+      ],
+    },
+    {
+      name: "CEL policies autogen to pod controllers listed in spec.autogen",
+      policy: `apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: p
+spec:
+  validationActions: [Deny]
+  autogen:
+    podControllers:
+      controllers: [deployments]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        resources: ["pods"]
+  validations:
+    - message: no latest
+      expression: "object.spec.containers.all(c, !c.image.endsWith(':latest'))"
+`,
+      expected: [
+        ["Deployment/shop/checkout", "passed"],
+        ["Pod/shop/catalog", "blocked"],
+      ],
+    },
+  ] as const)("$name", ({ policy, expected }) => {
+    const evaluation = run(policy);
+    expect(expected.map(([id]) => [id, outcome(evaluation, id)])).toEqual(expected);
+  });
+
+  it("excludeResourceRules on a CEL policy carve out individual resource names", () => {
+    const e = run(`apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: p
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        resources: ["pods"]
+    excludeResourceRules:
+      - apiGroups: [""]
+        resources: ["pods"]
+        resourceNames: ["cart"]
+  validations:
+    - message: m
+      expression: "false"
+`);
+    expect(outcome(e, "Pod/shop/cart")).toBe("unmatched");
+    expect(outcome(e, "Pod/shop/catalog")).toBe("blocked");
+  });
+
+  it("namespaceSelector falls back to kubernetes.io/metadata.name when the Namespace object is absent", () => {
+    const evaluation = runOnResources(
+      `apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: p
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ghost-ns
+    resourceRules:
+      - apiGroups: [""]
+        resources: ["pods"]
+  validations:
+    - message: m
+      expression: "false"
+`,
+      `apiVersion: v1\nkind: Pod\nmetadata:\n  name: a\n  namespace: ghost-ns\nspec:\n  containers:\n    - image: nginx:1.2\n`,
+    );
+    expect(outcome(evaluation, "Pod/ghost-ns/a")).toBe("blocked");
+  });
+});
+
+describe("Actions, outcomes and score edges", () => {
+  it("failureAction Warn admits and reports as warned", () => {
+    const e = run(template("disallow-latest").replace("failureAction: Enforce", "failureAction: Warn"));
+    expect(outcome(e, "Pod/shop/catalog")).toBe("warned");
+    expect(e.score.warned).toBeGreaterThan(0);
+    expect(e.score.blocked).toBe(0);
+  });
+
+  it("CEL validationActions [Warn] reports as warned", () => {
+    const e = run(PASTED.replace("[Deny]", "[Warn]"));
+    expect(outcome(e, "Pod/kyverno-demo/net-debug")).toBe("warned");
+    expect(e.score.blocked).toBe(0);
+  });
+
+  it("verifyImages with non-matching imageReferences leaves the resource untouched", () => {
+    const e = run(template("verify-images").replace('imageReferences: ["*"]', 'imageReferences: ["python:*"]'));
+    expect(outcome(e, "Pod/payments/fraud-scan")).toBe("blocked");
+    expect(outcome(e, "Pod/shop/cart")).toBe("unmatched");
+  });
+
+  it("generate rules do not fire for a resource an Enforce rule already blocked", () => {
+    const evaluation = runOnResources(
+      `apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: p
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: block
+      match:
+        any:
+          - resources:
+              kinds: [Namespace]
+      validate:
+        message: m
+        pattern:
+          metadata:
+            labels:
+              blocked: "true"
+    - name: gen
+      match:
+        any:
+          - resources:
+              kinds: [Namespace]
+      generate:
+        kind: NetworkPolicy
+        name: x
+`,
+      `apiVersion: v1\nkind: Namespace\nmetadata:\n  name: shop\n`,
+    );
+    const ns = evaluation.resources[0];
+    expect(ns?.outcome).toBe("blocked");
+    expect(ns?.generated).toEqual([]);
+  });
+
+  it("unknown outcomes count as in scope but never as passed in the score", () => {
+    const e = run(`${template("disallow-latest")}
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: broken
+spec:
+  rules:
+    - name: r
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      context:
+        - name: c
+          variable:
+            value: v
+      validate:
+        message: m
+        pattern:
+          metadata:
+            name: "*"
+`);
+    expect(e.score.unknown).toBeGreaterThan(0);
+    expect(e.score.inScope).toBe(e.score.passed + e.score.blocked + e.score.audited + e.score.warned + e.score.unknown);
+    expect(e.score.value).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("CEL failure safety", () => {
+  const celPolicy = (expression: string, extra = "") => `apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: p
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        resources: ["pods"]
+  ${extra}validations:
+    - message: m
+      expression: "${expression}"
+`;
+
+  it("an unguarded reference to a missing field errors instead of silently passing", () => {
+    const e = run(celPolicy("object.spec.hostNetwork == false"));
+    const web = e.resources.find((r) => r.id === "Pod/kyverno-demo/web");
+    expect(web?.results[0]?.status).toBe("error");
+    expect(web?.outcome).toBe("unknown");
+    expect(e.complete).toBe(false);
+  });
+
+  it("a CEL syntax error surfaces as error results and never crashes the run", () => {
+    const e = run(celPolicy("object.spec.containers["));
+    expect(e.complete).toBe(false);
+    expect(e.resources.filter((r) => r.kind === "Pod").every((r) => r.results[0]?.status === "error")).toBe(true);
+  });
+
+  it("matchConditions evaluating to false keeps the rule out of scope", () => {
+    const e = run(celPolicy("false", `matchConditions:
+    - name: c
+      expression: "object.metadata.name == 'never'"
+  `));
+    expect(e.resources.every((r) => r.outcome === "unmatched")).toBe(true);
+    expect(e.score.value).toBeNull();
+  });
+
+  it("a broken matchConditions expression is an error, not a silent skip", () => {
+    const e = run(celPolicy("false", `matchConditions:
+    - name: c
+      expression: "object.spec["
+  `));
+    const web = e.resources.find((r) => r.id === "Pod/kyverno-demo/web");
+    expect(web?.results[0]?.status).toBe("error");
+    expect(web?.outcome).toBe("unknown");
+  });
+});
+
+describe("Unsupported constructs stay visible as errors", () => {
+  it("patterns containing {{ variables }} are reported as not simulated", () => {
+    const e = run(`apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: p
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: r
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: m
+        pattern:
+          metadata:
+            labels:
+              team: "{{request.object.metadata.name}}"
+`);
+    expect(outcome(e, "Pod/shop/cart")).toBe("unknown");
+    expect(e.complete).toBe(false);
+    expect(e.resources.find((r) => r.id === "Pod/shop/cart")?.results[0]?.message.en).toContain("Not simulated");
+  });
+
+  it("mutate.patchesJson6902 is reported as not simulated", () => {
+    const e = run(`apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: p
+spec:
+  rules:
+    - name: r
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      mutate:
+        patchesJson6902:
+          - path: /metadata/labels
+            op: add
+            value: {}
+`);
+    const cart = e.resources.find((r) => r.id === "Pod/shop/cart");
+    expect(cart?.results[0]?.status).toBe("error");
+    expect(cart?.outcome).toBe("unknown");
+  });
+});
+
+describe("Resource shapes", () => {
+  it("expands v1 List documents into individual resources", () => {
+    const evaluation = runOnResources(
+      template("disallow-latest"),
+      `apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: Pod
+    metadata:
+      name: a
+      namespace: shop
+    spec:
+      containers:
+        - image: nginx:latest
+  - apiVersion: v1
+    kind: Pod
+    metadata:
+      name: b
+      namespace: shop
+    spec:
+      containers:
+        - image: nginx:1.2
+`,
+    );
+    expect(evaluation.resources.map((r) => `${r.id}=${r.outcome}`)).toEqual([
+      "Pod/shop/a=blocked",
+      "Pod/shop/b=passed",
+    ]);
+  });
+
+  it("treats cluster-scoped kinds as namespace-less and still applies rules to them", () => {
+    const evaluation = runOnResources(
+      `apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: p
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: r
+      match:
+        any:
+          - resources:
+              kinds: [ClusterRole]
+      validate:
+        message: m
+        pattern:
+          metadata:
+            labels:
+              x: "?*"
+`,
+      `apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: admin\n`,
+    );
+    expect(evaluation.resources[0]?.id).toBe("ClusterRole//admin");
+    expect(evaluation.resources[0]?.outcome).toBe("blocked");
+  });
+
+  it("defaults a missing namespace to default", () => {
+    const evaluation = runOnResources(
+      template("disallow-latest"),
+      `apiVersion: v1\nkind: Pod\nmetadata:\n  name: lonely\nspec:\n  containers:\n    - image: nginx:1.2\n`,
+    );
+    expect(evaluation.resources[0]?.id).toBe("Pod/default/lonely");
+  });
+
+  it("exposes ownerReferences as owners", () => {
+    const evaluation = runOnResources(
+      template("disallow-latest"),
+      `apiVersion: v1
+kind: Pod
+metadata:
+  name: owned
+  namespace: shop
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: rs-1
+spec:
+  containers:
+    - image: nginx:1.2
+`,
+    );
+    expect(evaluation.resources[0]?.owners).toEqual([{ kind: "ReplicaSet", name: "rs-1" }]);
+  });
+
+  it("evaluates a CronJob's job template as a Pod", () => {
+    const evaluation = runOnResources(
+      template("disallow-latest"),
+      `apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cj
+  namespace: shop
+spec:
+  schedule: "* * * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: c
+              image: busybox:latest
+`,
+    );
+    const cj = evaluation.resources[0];
+    expect(cj?.viaTemplate).toBe(true);
+    expect(cj?.outcome).toBe("blocked");
+  });
+
+  it("verifyImages checks a Deployment's container images and lists them on the result", () => {
+    const evaluation = runOnResources(
+      template("verify-images"),
+      `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: d
+  namespace: shop
+spec:
+  template:
+    spec:
+      containers:
+        - name: c
+          image: docker.io/library/nginx:latest
+`,
+      SAMPLE_CONTEXT,
+    );
+    const d = evaluation.resources[0];
+    expect(d?.images).toEqual(["docker.io/library/nginx:latest"]);
+    expect(d?.outcome).toBe("blocked");
+  });
+});
+
+describe("Mutate and generate details", () => {
+  it("the + anchor never overwrites an existing label", () => {
+    const evaluation = runOnResources(
+      template("mutate-defaults"),
+      `apiVersion: v1
+kind: Pod
+metadata:
+  name: a
+  namespace: shop
+  labels:
+    team: storefront
+spec:
+  containers:
+    - name: a
+      image: nginx:1.2
+`,
+    );
+    const a = evaluation.resources[0];
+    expect(a?.afterYaml).toContain("team: storefront");
+    expect(a?.results.find((r) => r.rule === "add-team-label")?.status).toBe("pass");
+  });
+
+  it("substitutes {{request.object.metadata.name}} and {{request.namespace}} in generate targets", () => {
+    const evaluation = runOnResources(
+      `apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: p
+spec:
+  rules:
+    - name: g
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      generate:
+        kind: Secret
+        name: "{{request.object.metadata.name}}-creds"
+        namespace: "{{request.namespace}}"
+`,
+      `apiVersion: v1\nkind: Pod\nmetadata:\n  name: web\n  namespace: shop\nspec:\n  containers:\n    - image: nginx:1.2\n`,
+    );
+    const web = evaluation.resources[0];
+    expect(web?.generated).toEqual([{ kind: "Secret", name: "web-creds" }]);
+    expect(web?.results[0]?.message.en).toContain("namespace shop");
+  });
+
+  it("redacts stringData from Secret mutation previews too", () => {
+    const evaluation = runOnResources(
+      `apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: p
+spec:
+  rules:
+    - name: r
+      match:
+        any:
+          - resources:
+              kinds: [Secret]
+      mutate:
+        patchStrategicMerge:
+          metadata:
+            labels:
+              x: "1"
+`,
+      `apiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n  namespace: shop\nstringData:\n  password: hunter2\n`,
+    );
+    const s = evaluation.resources[0];
+    expect(s?.afterYaml).toBeDefined();
+    expect(s?.afterYaml).not.toContain("hunter2");
+    expect(s?.afterYaml).not.toMatch(/^stringData:/m);
+  });
+});
+
+describe("Helper units", () => {
+  it("plural() maps kinds to API resource plurals", () => {
+    expect(plural("Pod")).toBe("pods");
+    expect(plural("Ingress")).toBe("ingresses");
+    expect(plural("NetworkPolicy")).toBe("networkpolicies");
+    expect(plural("Policy")).toBe("policies");
+    expect(plural("Endpoints")).toBe("endpoints");
+    expect(plural("Namespace")).toBe("namespaces");
+  });
+
+  it("matchSelector supports all four operators and wildcards in matchLabels", () => {
+    const labels = { env: "prod", team: "storefront" };
+    expect(matchSelector({ matchLabels: { env: "pr*" } }, labels)).toBe(true);
+    expect(matchSelector({ matchExpressions: [{ key: "env", operator: "In", values: ["prod", "dev"] }] }, labels)).toBe(true);
+    expect(matchSelector({ matchExpressions: [{ key: "env", operator: "NotIn", values: ["dev"] }] }, labels)).toBe(true);
+    expect(matchSelector({ matchExpressions: [{ key: "env", operator: "Exists" }] }, labels)).toBe(true);
+    expect(matchSelector({ matchExpressions: [{ key: "missing", operator: "DoesNotExist" }] }, labels)).toBe(true);
+    expect(matchSelector({ matchExpressions: [{ key: "env", operator: "In", values: ["dev"] }] }, labels)).toBe(false);
+  });
+
+  it("matchSelector fails closed on an unknown operator instead of ignoring it", () => {
+    expect(
+      matchSelector({ matchExpressions: [{ key: "env", operator: "Bogus", values: ["prod"] }] }, { env: "prod" }),
+    ).toBe(false);
+  });
+
+  it("glob and quantity handle wildcard and quantity edge cases", () => {
+    expect(glob("*", "")).toBe(true);
+    expect(glob("a?c", "abc")).toBe(true);
+    expect(glob("a?c", "ac")).toBe(false);
+    expect(quantity("100m")).toBeCloseTo(0.1);
+    expect(quantity("128Mi")).toBe(128 * 1024 * 1024);
+    expect(Number.isNaN(quantity("bogus"))).toBe(true);
+  });
+
+  it("listPolicies returns no entries for unparseable YAML and filterPolicyDocs is a no-op without disabled docs", () => {
+    expect(listPolicies("kind: [oops")).toEqual([]);
+    const yaml = template("disallow-latest");
+    expect(filterPolicyDocs(yaml, new Set())).toBe(yaml);
   });
 });

@@ -125,9 +125,24 @@ export function matchPattern(resource: unknown, pattern: unknown): { ok: boolean
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 
+const SELECTOR_OPERATORS = new Set(["In", "NotIn", "Exists", "DoesNotExist"]);
+
+export function invalidSelectorExpression(selector: unknown): string | null {
+  if (!isObj(selector) || selector["matchExpressions"] === undefined) return null;
+  const expressions = selector["matchExpressions"];
+  if (!Array.isArray(expressions)) return "matchExpressions";
+  for (const expression of expressions) {
+    if (!isObj(expression)) return "matchExpressions";
+    const operator = String(expression["operator"]);
+    if (!SELECTOR_OPERATORS.has(operator)) return `matchExpressions.operator: ${operator}`;
+  }
+  return null;
+}
+
 /** Kubernetes LabelSelector; label values accept Kyverno wildcards. */
 export function matchSelector(selector: unknown, labels: Record<string, string>): boolean {
   if (!isObj(selector)) return true;
+  if (invalidSelectorExpression(selector)) return false;
   const want = selector["matchLabels"];
   if (isObj(want)) {
     for (const [k, v] of Object.entries(want)) {

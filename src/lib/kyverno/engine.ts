@@ -1,6 +1,6 @@
 import { parseAllDocuments, stringify } from "yaml";
 import { celError, celEval } from "./cel";
-import { glob, isObj, matchPattern, matchSelector, strategicMerge } from "./pattern";
+import { glob, invalidSelectorExpression, isObj, matchPattern, matchSelector, strategicMerge } from "./pattern";
 import type {
   Action,
   EngineError,
@@ -132,7 +132,7 @@ function kindMatches(spec: string, kind: string): boolean {
   return glob(seg, kind);
 }
 
-function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude: boolean): boolean {
+function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude: boolean, ignoreInvalidSelectors = false): boolean {
   if (!isObj(filter)) return false;
   const r = filter["resources"];
   if (!isObj(r)) return !forExclude;
@@ -145,10 +145,13 @@ function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude
   if (namespaces.length && !namespaces.some((n) => glob(n, where))) return false;
   const ops = strings(r["operations"]);
   if (ops.length && !ops.includes("CREATE")) return false;
-  if (r["selector"] !== undefined && !matchSelector(r["selector"], labelsOf(o))) return false;
+  const selectorMatches = (selector: unknown, labels: Record<string, string> | null) =>
+    (ignoreInvalidSelectors && invalidSelectorExpression(selector) !== null) ||
+    (labels !== null && matchSelector(selector, labels));
+  if (r["selector"] !== undefined && !selectorMatches(r["selector"], labelsOf(o))) return false;
   if (r["namespaceSelector"] !== undefined) {
     const labels = nsLabelsFor(o, ns, env);
-    if (!labels || !matchSelector(r["namespaceSelector"], labels)) return false;
+    if (!selectorMatches(r["namespaceSelector"], labels)) return false;
   }
   const ann = r["annotations"];
   if (isObj(ann)) {
@@ -161,11 +164,31 @@ function filterMatches(filter: unknown, o: Obj, ns: string, env: Env, forExclude
   return true;
 }
 
-function blockMatches(block: unknown, o: Obj, ns: string, env: Env, forExclude: boolean): boolean {
+function blockMatches(block: unknown, o: Obj, ns: string, env: Env, forExclude: boolean, ignoreInvalidSelectors = false): boolean {
   if (!isObj(block)) return !forExclude;
-  if (Array.isArray(block["any"])) return block["any"].some((f) => filterMatches(f, o, ns, env, forExclude));
-  if (Array.isArray(block["all"])) return block["all"].every((f) => filterMatches(f, o, ns, env, forExclude));
-  return filterMatches(block, o, ns, env, forExclude);
+  if (Array.isArray(block["any"])) return block["any"].some((f) => filterMatches(f, o, ns, env, forExclude, ignoreInvalidSelectors));
+  if (Array.isArray(block["all"])) return block["all"].every((f) => filterMatches(f, o, ns, env, forExclude, ignoreInvalidSelectors));
+  return filterMatches(block, o, ns, env, forExclude, ignoreInvalidSelectors);
+}
+
+function invalidSelectorAt(container: unknown, keys: string[]): string | null {
+  for (const key of keys) {
+    const issue = invalidSelectorExpression(dig(container, key));
+    if (issue) return `${key}.${issue}`;
+  }
+  return null;
+}
+
+function invalidBlockSelector(block: unknown): string | null {
+  if (!isObj(block)) return null;
+  let filters: unknown[] = [block];
+  if (Array.isArray(block["any"])) filters = block["any"];
+  else if (Array.isArray(block["all"])) filters = block["all"];
+  for (const filter of filters) {
+    const issue = invalidSelectorAt(dig(filter, "resources"), ["selector", "namespaceSelector"]);
+    if (issue) return issue;
+  }
+  return null;
 }
 
 const ruleMatches = (rule: Obj, o: Obj, ns: string, env: Env) =>
@@ -237,6 +260,14 @@ const celContext = (o: Obj, ns: string, env: Env): Record<string, unknown> => {
   };
 };
 
+function invalidRuleSelector(rule: Obj): string | null {
+  for (const key of ["match", "exclude"]) {
+    const issue = invalidBlockSelector(rule[key]);
+    if (issue) return `${key}.${issue}`;
+  }
+  return null;
+}
+
 function unitsFromKyvernoV1(doc: Obj): Unit[] {
   const policy = nameOf(doc) || "policy";
   const spec = isObj(doc["spec"]) ? doc["spec"] : {};
@@ -247,14 +278,20 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
   for (const [i, raw] of list(spec["rules"]).entries()) {
     if (!isObj(raw)) continue;
     const rule = raw;
+    const selectorIssue = invalidRuleSelector(rule);
+    const selectorError = selectorIssue ? unsupported(selectorIssue) : null;
     const name = str(rule["name"], `rule-${i + 1}`);
+    const matches = selectorError
+      ? (o: Obj, ns: string, env: Env) => blockMatches(rule["match"], o, ns, env, false, true)
+      : (o: Obj, ns: string, env: Env) => ruleMatches(rule, o, ns, env);
     const target = (o: Obj, ns: string, env: Env, pods: boolean): Obj | null => {
       if (home !== null && (ns !== home || kindOf(o) === "Namespace")) return null;
-      if (ruleMatches(rule, o, ns, env)) return o;
+      if (matches(o, ns, env)) return o;
       const view = pods && autogen ? podView(o) : null;
-      return view && ruleMatches(rule, view, ns, env) ? view : null;
+      return view && matches(view, ns, env) ? view : null;
     };
     const blocked = (): RunOut | null => {
+      if (selectorError) return selectorError;
       if (rule["preconditions"] !== undefined) return unsupported("preconditions");
       if (rule["context"] !== undefined) return unsupported("context");
       return null;
@@ -347,6 +384,7 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
         run: (obj, ns, env) => {
           const o = target(obj, ns, env, false);
           if (!o) return null;
+          if (selectorError) return selectorError;
           const subst = (text: string) =>
             text
               .replace(/\{\{\s*request\.object\.metadata\.name\s*\}\}/g, nameOf(o))
@@ -375,6 +413,7 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
         run: (obj, ns, env) => {
           const o = target(obj, ns, env, true);
           if (!o) return null;
+          if (selectorError) return selectorError;
           const refs = verify.flatMap((v) => [
             ...strings(v["imageReferences"]),
             ...(typeof v["image"] === "string" ? [v["image"]] : []),
@@ -413,16 +452,20 @@ function resourceRuleMatches(rule: unknown, o: Obj): boolean {
   return !names.length || names.includes(nameOf(o));
 }
 
-function constraintsMatch(mc: unknown, o: Obj, ns: string, env: Env): boolean {
+function constraintsMatch(mc: unknown, o: Obj, ns: string, env: Env, ignoreInvalidSelectors = false): boolean {
   if (!isObj(mc)) return true;
   const rules = list(mc["resourceRules"]);
   if (rules.length && !rules.some((r) => resourceRuleMatches(r, o))) return false;
   if (list(mc["excludeResourceRules"]).some((r) => resourceRuleMatches(r, o))) return false;
-  if (mc["namespaceSelector"] !== undefined) {
+  const namespaceSelector = mc["namespaceSelector"];
+  if (namespaceSelector !== undefined) {
     const labels = nsLabelsFor(o, ns, env);
-    if (labels && !matchSelector(mc["namespaceSelector"], labels)) return false;
+    if (labels && !(ignoreInvalidSelectors && invalidSelectorExpression(namespaceSelector)) && !matchSelector(namespaceSelector, labels)) return false;
   }
-  return mc["objectSelector"] === undefined || matchSelector(mc["objectSelector"], labelsOf(o));
+  const objectSelector = mc["objectSelector"];
+  return objectSelector === undefined ||
+    (ignoreInvalidSelectors && invalidSelectorExpression(objectSelector) !== null) ||
+    matchSelector(objectSelector, labelsOf(o));
 }
 
 function unitFromCelPolicy(doc: Obj): Unit {
@@ -433,6 +476,8 @@ function unitFromCelPolicy(doc: Obj): Unit {
     !actions.length || actions.includes("deny") ? "Enforce" : actions.includes("audit") ? "Audit" : "Warn";
   const home = kindOf(doc).startsWith("Namespaced") ? str(dig(doc, "metadata", "namespace"), "default") : null;
   const autogen = strings(dig(spec, "autogen", "podControllers", "controllers"));
+  const constraints = spec["matchConstraints"];
+  const selectorIssue = invalidSelectorAt(constraints, ["namespaceSelector", "objectSelector"]);
   return {
     policy,
     rule: policy,
@@ -440,12 +485,14 @@ function unitFromCelPolicy(doc: Obj): Unit {
     action,
     run: (obj, ns, env) => {
       if (home !== null && ns !== home) return null;
-      let o: Obj | null = constraintsMatch(spec["matchConstraints"], obj, ns, env) ? obj : null;
+      const ignoreInvalidSelectors = selectorIssue !== null;
+      let o: Obj | null = constraintsMatch(constraints, obj, ns, env, ignoreInvalidSelectors) ? obj : null;
       if (!o && autogen.includes(plural(kindOf(obj)))) {
         const view = podView(obj);
-        if (view && constraintsMatch(spec["matchConstraints"], view, ns, env)) o = view;
+        if (view && constraintsMatch(constraints, view, ns, env, ignoreInvalidSelectors)) o = view;
       }
       if (!o) return null;
+      if (selectorIssue) return unsupported(`matchConstraints.${selectorIssue}`);
       const ctx = celContext(o, ns, env);
       try {
         for (const c of list(spec["matchConditions"])) {
@@ -464,9 +511,10 @@ function unitFromCelPolicy(doc: Obj): Unit {
 
 // ---------- parsing ----------
 
-function parseDocs(text: string, source: Source): { docs: Obj[]; errors: EngineError[] } {
+function parseDocs(text: string, source: Source): { docs: Obj[]; errors: EngineError[]; skipped: number } {
   const docs: Obj[] = [];
   const errors: EngineError[] = [];
+  let skipped = 0;
   for (const doc of parseAllDocuments(text)) {
     const first = doc.errors[0];
     if (first) {
@@ -474,12 +522,15 @@ function parseDocs(text: string, source: Source): { docs: Obj[]; errors: EngineE
       errors.push({ source, message: same(first.message.split("\n")[0] ?? first.message), ...(line ? { line } : {}) });
       continue;
     }
+    if (doc.contents === null) continue;
     const js: unknown = doc.toJS();
-    if (!isObj(js)) continue;
-    if (kindOf(js) === "List") docs.push(...list(js["items"]).filter(isObj));
-    else docs.push(js);
+    const entries = isObj(js) && kindOf(js) === "List" ? list(js["items"]) : [js];
+    for (const entry of entries) {
+      if (isObj(entry)) docs.push(entry);
+      else skipped += 1;
+    }
   }
-  return { docs, errors };
+  return { docs, errors, skipped };
 }
 
 const CEL_KINDS = ["ValidatingPolicy", "NamespacedValidatingPolicy", "ValidatingAdmissionPolicy"];
@@ -583,6 +634,21 @@ export function runEngine(input: EngineInput): EngineOutput {
     });
 
   const objects = resources.docs.filter((d) => kindOf(d) !== "" && nameOf(d) !== "");
+  const incompleteObjects = resources.docs.length - objects.length;
+  if (incompleteObjects)
+    warnings.push(
+      l(
+        `Bỏ qua tài nguyên thiếu kind hoặc metadata.name (số lượng: ${incompleteObjects}).`,
+        `Skipped a resource because it has no kind or metadata.name (count: ${incompleteObjects}).`,
+      ),
+    );
+  if (resources.skipped)
+    warnings.push(
+      l(
+        `Bỏ qua ${resources.skipped} giá trị tài nguyên không phải đối tượng YAML.`,
+        `Skipped ${resources.skipped} resource values that are not YAML objects.`,
+      ),
+    );
   if (!resources.errors.length && !objects.length)
     errors.push({
       source: "resources",
@@ -693,7 +759,7 @@ export function runEngine(input: EngineInput): EngineOutput {
       policies: infos,
       warnings,
       score: computeScore(out),
-      complete: unsupported === 0 && unevaluatedRules === 0,
+      complete: unsupported === 0 && unevaluatedRules === 0 && incompleteObjects === 0 && resources.skipped === 0,
       unevaluatedRules,
     },
   };
