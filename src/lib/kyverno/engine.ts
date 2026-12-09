@@ -473,6 +473,15 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
 
     const generate = rule["generate"];
     if (isObj(generate)) {
+      const { name: generateName, namespace, ...otherFields } = generate;
+      let templateError: string | undefined;
+      try {
+        if ([generateName, namespace].some((value) => value !== undefined && typeof value !== "string"))
+          templateError = "generate target fields";
+        else if (JSON.stringify(otherFields).includes("{{")) templateError = "generate {{ variables }}";
+      } catch {
+        templateError = "generate YAML values";
+      }
       units.push({
         policy,
         rule: name,
@@ -484,12 +493,19 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           const { o, scopeError } = match;
           const stop = blocked(scopeError);
           if (stop) return stop;
+          // Generate only models target identity. Do not claim success if the
+          // rule needs substitutions anywhere outside the supported target fields.
+          if (templateError) return unsupported(templateError);
           const subst = (text: string) =>
-            text
-              .replace(/\{\{\s*request\.object\.metadata\.name\s*\}\}/g, nameOf(o))
-              .replace(/\{\{\s*request\.(object\.metadata\.)?namespace\s*\}\}/g, ns);
-          const item = { kind: str(generate["kind"], "Resource"), name: subst(str(generate["name"], name)) };
-          const into = subst(str(generate["namespace"], ns));
+            text.replace(
+              /(?<![\\{])\{\{\s*request\.(object\.metadata\.name|(?:object\.metadata\.)?namespace)\s*\}\}(?!\})/g,
+              (_, field: string) => field === "object.metadata.name" ? nameOf(o) : ns,
+            );
+          const targetName = subst(str(generateName, name));
+          const into = subst(str(namespace, ns));
+          if ([targetName, into].some((value) => value.includes("{{")))
+            return unsupported("generate {{ variables }}");
+          const item = { kind: str(generate["kind"], "Resource"), name: targetName };
           return {
             status: "generated",
             message: l(
@@ -624,11 +640,23 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
           delete request["userInfo"];
           delete ctx["namespaceObject"];
           if (spec["paramKind"] !== undefined) ctx["params"] = param;
-          try {
-            const matches = list(spec["matchConditions"]).filter(isObj).map(c => celEval(str(c["expression"]), ctx));
-            if (matches.includes(false)) continue;
-            if (matches.some(v => v !== true)) return unsupported("matchConditions: expected boolean");
-          } catch (e) { return unsupported(`matchConditions: ${celError(e)}`); }
+          let conditionError: string | undefined;
+          let skipped = false;
+          for (const condition of list(spec["matchConditions"]).filter(isObj)) {
+            try {
+              const match = celEval(str(condition["expression"]), ctx);
+              // A definitive false skips the policy even if another condition errored.
+              if (match === false) {
+                skipped = true;
+                break;
+              }
+              if (match !== true) conditionError ??= "expected boolean";
+            } catch (e) {
+              conditionError ??= celError(e);
+            }
+          }
+          if (skipped) continue;
+          if (conditionError !== undefined) return unsupported(`matchConditions: ${conditionError}`);
           checks.push(celChecks(list(spec["validations"]), list(spec["variables"]), ctx, ""));
         }
         return checks.find(r => r.status === "error") ?? checks.find(r => r.status === "fail") ?? checks[0] ?? null;

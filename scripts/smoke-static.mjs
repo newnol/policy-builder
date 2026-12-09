@@ -133,6 +133,37 @@ try {
   await reloadAndWait();
   assert.ok(await evaluate(`getComputedStyle(document.querySelector('main')).gridTemplateColumns.split(' ').filter(Boolean).length === 1`), "Layout did not stack to one column on a narrow viewport");
   assert.ok(await evaluate(`!!document.querySelector('[aria-label="Search resources"]')`), "Search was not usable on a narrow viewport");
+  // Check template staging and applying from the real route with keyboard
+  // input. At 390 px, the menu and reminder must fit the viewport.
+  const priorRows = await evaluate(`document.querySelector('[data-testid="resource-list"]').innerText`);
+  const key = async (name, code) => {
+    await call("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name, windowsVirtualKeyCode: code });
+    await call("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code });
+    // Radix focuses the next menu item asynchronously.
+    await sleep(80);
+  };
+  await evaluate(`document.querySelector('[data-testid="examples-menu"]').focus()`);
+  await key("ArrowDown", 40);
+  await sleep(250);
+  const menuBounds = await evaluate(`(() => {
+    const menu = document.querySelector('[role=menu]');
+    const box = menu?.getBoundingClientRect();
+    return box && [box.left, box.right, window.innerWidth];
+  })()`);
+  assert.ok(menuBounds && menuBounds[0] >= 0 && menuBounds[1] <= menuBounds[2], "Template menu escaped the narrow viewport");
+  await key("End", 35);
+  await key("ArrowUp", 38);
+  await key("ArrowUp", 38);
+  assert.equal(await evaluate(`document.activeElement?.getAttribute('data-testid')`), "pack-pss-baseline", "Keyboard could not reach the Baseline pack");
+  await key("Enter", 13);
+  await sleep(250);
+  assert.ok(await evaluate(`document.querySelector('[data-testid="template-notice"]').innerText.includes("Added 13 files to drafts")`), "Keyboard did not stage the Baseline pack");
+  assert.ok(await evaluate(`!!document.querySelector('[data-testid="stale-note"]')`), "Pack insert did not mark the earlier result stale");
+  assert.equal(await evaluate(`document.querySelector('[data-testid="resource-list"]').innerText`), priorRows, "Pack insert silently ran a new evaluation");
+  assert.ok(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth`), "Draft feedback caused horizontal overflow");
+  await evaluate(`Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Save & run').click()`);
+  assert.ok(await evaluate(`document.querySelector('[data-testid="resource-list"]').innerText.includes("disallow-host-probes-violating")`), "Save & run did not evaluate the pack demo");
+  assert.ok(await evaluate(`!document.querySelector('[data-testid="stale-note"]')`), "Explicit save did not clear stale status");
   await call("Emulation.clearDeviceMetricsOverride");
   await sleep(500);
   assert.deepEqual(external, [], `Unexpected external requests: ${external.join(", ")}`);

@@ -129,6 +129,9 @@ export function Studio({ lang, onLang }: Props) {
   const folderInput = useRef<HTMLInputElement>(null);
   const importContents = useRef(new Map<string, string>());
   const wsInput = useRef<HTMLInputElement>(null);
+  const examplesButton = useRef<HTMLButtonElement>(null);
+  const [templateNotice, setTemplateNotice] = useState<{ kind: "added" | "undone"; count: number } | { kind: "duplicate" } | null>(null);
+  const [lastTemplateAdditions, setLastTemplateAdditions] = useState<readonly WorkspaceEntry[]>([]);
   const latestFiles = useRef(files);
   latestFiles.current = files;
 
@@ -181,7 +184,7 @@ export function Studio({ lang, onLang }: Props) {
     if (firstAddition) setTab(firstAddition.role);
     setExplorerOpen(true);
     setReview(null);
-    if (runNow) applyFiles(nextFiles, disabledPolicies);
+    if (runNow) apply(nextFiles);
   };
 
   const exportWorkspace = () => {
@@ -205,6 +208,7 @@ export function Studio({ lang, onLang }: Props) {
       setErrors([{ source: "policy", message: out.error }]);
       return;
     }
+    clearTemplateNotice();
     const nextDisabled = new Set(out.data.disabledPolicies);
     const nextFiles = out.data.files?.length ? out.data.files : createDefaultWorkspace(out.data.drafts);
     const firstPath = (role: Source) => nextFiles.find((entry) => entry.role === role)?.path ?? DEFAULT_PATHS[role];
@@ -255,16 +259,24 @@ export function Studio({ lang, onLang }: Props) {
     );
     return true;
   };
-  const apply = (nextFiles: WorkspaceEntry[]) => applyFiles(nextFiles, disabledPolicies);
+  const clearTemplateNotice = () => {
+    setTemplateNotice(null);
+    setLastTemplateAdditions([]);
+  };
+  const apply = (nextFiles: WorkspaceEntry[]) => {
+    if (applyFiles(nextFiles, disabledPolicies)) clearTemplateNotice();
+  };
   const togglePolicy = (key: string) => {
     const next = new Set(disabledPolicies);
     if (next.has(key)) next.delete(key);
     else next.add(key);
-    if (applyFiles(latestFiles.current, next)) setDisabledPolicies(next);
+    // Policy visibility is a filter for the last run, not an implicit save.
+    if (applyFiles(appliedFiles, next)) setDisabledPolicies(next);
   };
 
   const resetWorkspace = () => {
     if (dirty && !window.confirm(t("resetConfirm"))) return;
+    clearTemplateNotice();
     const next = createDefaultWorkspace(INITIAL);
     const empty = new Set<string>();
     setFiles(next);
@@ -276,25 +288,39 @@ export function Studio({ lang, onLang }: Props) {
     applyFiles(next, empty);
   };
 
-  const addExample = (tpl: { id: string; yaml: string }) => {
-    const res = insertExamplePolicy(latestFiles.current, tpl);
-    setFiles(res.entries);
-    setTab("policy");
-    setActivePaths((prev) => ({ ...prev, policy: res.path }));
+  const stageTemplates = (entries: WorkspaceEntry[], additions: WorkspaceEntry[]) => {
+    if (!additions.length) {
+      setTemplateNotice({ kind: "duplicate" });
+      return;
+    }
+    setFiles(entries);
     setExplorerOpen(true);
-    applyFiles(res.entries, disabledPolicies);
+    setLastTemplateAdditions(additions);
+    setTemplateNotice({ kind: "added", count: additions.length });
+  };
+
+  const addExample = (tpl: { id: string; yaml: string }) => {
+    const { entries, path, added } = insertExamplePolicy(latestFiles.current, tpl);
+    // A duplicate is a no-op, including when the existing file is disabled.
+    stageTemplates(entries, added ? entries.filter((entry) => entry.path === path) : []);
   };
 
   const addPack = (pack: TemplatePack) => {
     const { entries, additions } = insertTemplatePack(latestFiles.current, pack);
-    if (!additions.length) return;
-    const first = additions.find((entry) => entry.role === "policy") ?? additions[0]!;
-    setFiles(entries);
-    setTab(first.role);
-    setActivePaths((prev) => ({ ...prev, [first.role]: first.path }));
-    setExplorerOpen(true);
-    // Never implicitly apply unrelated edits when adding a pack to a dirty workspace.
-    if (!isWorkspaceDirty(latestFiles.current, appliedFiles)) applyFiles(entries, disabledPolicies);
+    stageTemplates(entries, additions);
+  };
+
+  // Entries are immutable. Only remove the exact untouched files created by
+  // the last insertion, never something that the user edited or replaced.
+  const pendingTemplateAdditions = files.filter((entry) => lastTemplateAdditions.includes(entry));
+  const undoTemplateAdd = () => {
+    const next = latestFiles.current.filter((entry) => !lastTemplateAdditions.includes(entry));
+    const count = latestFiles.current.length - next.length;
+    if (!count) return;
+    setFiles(next);
+    setLastTemplateAdditions([]);
+    setTemplateNotice({ kind: "undone", count });
+    examplesButton.current?.focus();
   };
 
   const addFileInTab = () => {
@@ -554,6 +580,7 @@ export function Studio({ lang, onLang }: Props) {
                         size="sm"
                         variant="outline"
                         className="h-8 gap-1.5 text-xs"
+                        ref={examplesButton}
                         data-testid="examples-menu"
                         aria-label={t("examples")}
                       >
@@ -562,7 +589,7 @@ export function Studio({ lang, onLang }: Props) {
                         <ChevronDown className="size-3 opacity-70" />
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-72">
+                    <DropdownMenuContent align="end" className="w-72 max-w-[calc(100vw-2rem)]">
                       <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
                         {t("addExampleHint")}
                       </DropdownMenuLabel>
@@ -594,6 +621,23 @@ export function Studio({ lang, onLang }: Props) {
                     {t("save")}
                   </Button>
                 </div>
+              </div>
+              <div className={cn(templateNotice && "flex flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted/40 px-3 py-1.5")}>
+                <p role="status" aria-atomic="true" data-testid="template-notice" className="min-w-0 text-xs text-foreground">
+                  {templateNotice?.kind === "added" &&
+                    t(templateNotice.count === 1 ? "templateAddedOne" : "templateAdded").replace("{n}", String(templateNotice.count))}
+                  {templateNotice?.kind === "duplicate" && t("templateDuplicate")}
+                  {templateNotice?.kind === "undone" && t(templateNotice.count === 1 ? "templateUndoneOne" : "templateUndone").replace("{n}", String(templateNotice.count))}
+                  {dirty && templateNotice && (
+                    <> {t("templateSaveHint")}</>
+                  )}
+                </p>
+                {pendingTemplateAdditions.length > 0 && (
+                  <Button type="button" size="sm" variant="ghost" className="h-8 shrink-0 px-2 text-xs"
+                    onClick={undoTemplateAdd} aria-label={t("templateUndoLabel")}>
+                    {t("templateUndo")}
+                  </Button>
+                )}
               </div>
               {review && (
                 <div className="border-b bg-accent p-3" data-testid="import-review">
@@ -680,7 +724,7 @@ export function Studio({ lang, onLang }: Props) {
                     onToggleEnabled={(path) => {
                       const next = toggleWorkspaceFile(latestFiles.current, path);
                       setFiles(next);
-                      applyFiles(next, disabledPolicies);
+                      if (!dirty) applyFiles(next, disabledPolicies);
                     }}
                     onRename={(oldPath, newPath) => {
                       const res = renameWorkspaceFile(latestFiles.current, oldPath, newPath);
@@ -693,7 +737,7 @@ export function Studio({ lang, onLang }: Props) {
                       const wasEnabled = latestFiles.current.find((entry) => entry.path === path)?.enabled ?? false;
                       const next = deleteWorkspaceFile(latestFiles.current, path);
                       setFiles(next);
-                      if (wasEnabled) applyFiles(next, disabledPolicies);
+                      if (wasEnabled && !dirty) applyFiles(next, disabledPolicies);
                     }}
                   />
                 )}
@@ -715,7 +759,7 @@ export function Studio({ lang, onLang }: Props) {
                           setFiles(next);
                           setTab(nextRole);
                           setActivePaths((prev) => ({ ...prev, [nextRole]: activeFile.path }));
-                          if (activeFile.enabled) applyFiles(next, disabledPolicies);
+                          if (activeFile.enabled && !dirty) applyFiles(next, disabledPolicies);
                         }}
                         className="h-6 shrink-0 rounded border bg-background px-1.5 text-[11px] text-foreground"
                       >
