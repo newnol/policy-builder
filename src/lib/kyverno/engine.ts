@@ -1,4 +1,4 @@
-import { parseAllDocuments, stringify } from "yaml";
+import { isMap, isSeq, LineCounter, parseAllDocuments, stringify } from "yaml";
 import { attachmentProblem, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams } from "./admission-attachments";
 import { celError, celEval, nativeCelInputError } from "./cel";
 import { evaluateLiteralConditions } from "./deny-conditions";
@@ -700,11 +700,15 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
 
 // ---------- parsing ----------
 
-function parseDocs(text: string, source: Source): { docs: Obj[]; errors: EngineError[]; skipped: number } {
+function parseDocs(text: string, source: Source): {
+  docs: Obj[]; sourceLines: (number | undefined)[]; errors: EngineError[]; skipped: number;
+} {
   const docs: Obj[] = [];
+  const sourceLines: (number | undefined)[] = [];
   const errors: EngineError[] = [];
+  const lineCounter = source === "resources" ? new LineCounter() : undefined;
   let skipped = 0;
-  for (const doc of parseAllDocuments(text)) {
+  for (const doc of parseAllDocuments(text, lineCounter ? { lineCounter } : undefined)) {
     const first = doc.errors[0];
     if (first) {
       const line = first.linePos?.[0].line;
@@ -713,13 +717,22 @@ function parseDocs(text: string, source: Source): { docs: Obj[]; errors: EngineE
     }
     if (doc.contents === null) continue;
     const js: unknown = doc.toJS();
-    const entries = isObj(js) && kindOf(js) === "List" ? list(js["items"]) : [js];
-    for (const entry of entries) {
-      if (isObj(entry)) docs.push(entry);
-      else skipped += 1;
+    const isList = isObj(js) && kindOf(js) === "List";
+    const entries = isList ? list(js["items"]) : [js];
+    const items = isList && isMap(doc.contents) ? doc.contents.get("items", true) : null;
+    for (const [index, entry] of entries.entries()) {
+      if (!isObj(entry)) {
+        skipped += 1;
+        continue;
+      }
+      docs.push(entry);
+      const node = isSeq(items) ? items.items[index] : isList ? null : doc.contents;
+      const start = typeof node === "object" && node !== null && "range" in node && Array.isArray(node.range)
+        ? node.range[0] as number | undefined : undefined;
+      sourceLines.push(start !== undefined ? lineCounter?.linePos(start).line : undefined);
     }
   }
-  return { docs, errors, skipped };
+  return { docs, sourceLines, errors, skipped };
 }
 
 const CEL_KINDS = ["ValidatingPolicy", "NamespacedValidatingPolicy"];
@@ -841,7 +854,9 @@ export function runEngine(input: EngineInput): EngineOutput {
       ),
     });
 
-  const objects = resources.docs.filter((d) => kindOf(d) !== "" && nameOf(d) !== "");
+  const inputs = resources.docs.flatMap((object, index) =>
+    kindOf(object) && nameOf(object) ? [{ object, sourceLine: resources.sourceLines[index] }] : []);
+  const objects = inputs.map((input) => input.object);
   const incompleteObjects = resources.docs.length - objects.length;
   if (incompleteObjects)
     warnings.push(
@@ -875,8 +890,8 @@ export function runEngine(input: EngineInput): EngineOutput {
     if (n > 1)
       warnings.push(
         l(
-          `Tài nguyên "${key}" xuất hiện ${n} lần trong input; kết quả được gộp theo định danh này.`,
-          `Resource "${key}" appears ${n} times in the input; results are merged under this identity.`,
+          `Tài nguyên "${key}" xuất hiện ${n} lần trong input; mỗi dòng được mô phỏng riêng, không phải trạng thái của một cluster.`,
+          `Resource "${key}" appears ${n} times in the input; input rows are simulated separately, not as one cluster state.`,
         ),
       );
   }
@@ -893,9 +908,23 @@ export function runEngine(input: EngineInput): EngineOutput {
   }
 
   const nodeNames = new Set(objects.filter((o) => kindOf(o) === "Node").map(nameOf));
-  const out: ResourceResult[] = objects.map((original) => {
+  const occurrence = new Map<string, number>();
+  const usedIds = new Set<string>();
+  const out: ResourceResult[] = inputs.map(({ object: original, sourceLine }) => {
     const kind = kindOf(original);
     const ns = CLUSTER_SCOPED.has(kind) ? "" : str(dig(original, "metadata", "namespace"), "default");
+    const key = `${kind}/${ns}/${nameOf(original)}`;
+    const total = seen.get(key) ?? 1;
+    let id = key;
+    let inputOccurrence: ResourceResult["inputOccurrence"];
+    if (total > 1) {
+      const index = (occurrence.get(key) ?? 0) + 1;
+      occurrence.set(key, index);
+      inputOccurrence = { index, total };
+      id = `${key}#${index}`;
+      while (seen.has(id) || usedIds.has(id)) id += "#";
+      usedIds.add(id);
+    }
     let current = original;
     const results: (Omit<RuleResult, "changes"> & { changes: MergeChange[] })[] = [];
     let secret = kind === "Secret";
@@ -948,7 +977,9 @@ export function runEngine(input: EngineInput): EngineOutput {
               ? "unknown"
               : "passed";
     return {
-      id: `${kind}/${ns}/${nameOf(original)}`,
+      id,
+      ...(inputOccurrence ? { inputOccurrence } : {}),
+      ...(sourceLine !== undefined ? { sourceLine } : {}),
       kind,
       name: nameOf(original),
       namespace: ns,

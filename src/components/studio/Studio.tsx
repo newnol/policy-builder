@@ -4,7 +4,7 @@ import { workloadIcon } from "@/lib/kyverno/workload-icon";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { makeT, type DictKey } from "@/lib/i18n";
+import { inputOccurrenceLabel, makeT, type DictKey } from "@/lib/i18n";
 import { evaluateWithEngine } from "@/lib/engines";
 import { filterPolicyDocs, listPolicies } from "@/lib/kyverno/engine";
 import { reviewImport, type ImportedFile, type ReviewItem } from "@/lib/import";
@@ -16,6 +16,7 @@ import {
   DEFAULT_PATHS,
   deleteWorkspaceFile,
   findFileForResource,
+  findSavedResourceLocation,
   findFileForRule,
   insertExamplePolicy,
   isWorkspaceDirty,
@@ -88,6 +89,8 @@ const mostSevere = (resources: ResourceResult[]): string | null => {
   return null;
 };
 
+type MobilePane = "editor" | "results";
+
 interface Props {
   lang: Lang;
   onLang: (lang: Lang) => void;
@@ -96,6 +99,18 @@ interface Props {
 export function Studio({ lang, onLang }: Props) {
   const t = useMemo(() => makeT(lang), [lang]);
   const mainRef = useRef<HTMLElement>(null);
+  const [mobilePane, setMobilePane] = useState<MobilePane>("editor");
+  const [runAnnounced, setRunAnnounced] = useState(false);
+  const mobileEditorButton = useRef<HTMLButtonElement>(null);
+  const mobileResultsButton = useRef<HTMLButtonElement>(null);
+
+  const showMobilePane = (pane: MobilePane) => {
+    setMobilePane(pane);
+    const control = (pane === "editor" ? mobileEditorButton : mobileResultsButton).current;
+    if (!control?.getClientRects().length) return;
+    control.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
   const [files, setFiles] = useState<WorkspaceEntry[]>(() => createDefaultWorkspace(INITIAL));
   const [appliedFiles, setAppliedFiles] = useState<WorkspaceEntry[]>(() => createDefaultWorkspace(INITIAL));
   const [activePaths, setActivePaths] = useState<Record<Source, string>>({ ...DEFAULT_PATHS });
@@ -110,7 +125,8 @@ export function Studio({ lang, onLang }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(() => mostSevere(evaluation?.resources ?? []));
   const [reveal, setReveal] = useState<{ resource: Pick<ResourceResult, "kind" | "name" | "namespace">; request: number } | null>(null);
   const [revealRule, setRevealRule] = useState<{ policy: string; rule: string; request: number } | null>(null);
-  const [revealLine, setRevealLine] = useState<{ line: number; request: number } | null>(null);
+  const [revealLine, setRevealLine] = useState<{ line: number; request: number; path?: string } | null>(null);
+  const [resourceLocationUnavailable, setResourceLocationUnavailable] = useState(false);
   const [editorOpen, setEditorOpen] = useState(true);
   const [editorWidth, setEditorWidth] = useState(46);
   const [query, setQuery] = useState("");
@@ -148,6 +164,7 @@ export function Studio({ lang, onLang }: Props) {
     if (!picked.length) return;
     importContents.current = new Map(picked.map((p) => [p.path, p.content]));
     const items = reviewImport(picked);
+    showMobilePane("editor");
     setReview(items);
     setReviewChecked(new Set(items.map((i) => i.path)));
     setReplaceDefaults(true);
@@ -254,8 +271,12 @@ export function Studio({ lang, onLang }: Props) {
     setAppliedFiles(nextFiles);
     setEvaluation(out.evaluation);
     setRevision((r) => r + 1);
+    setResourceLocationUnavailable(false);
+    setRevealLine((previous) => previous?.path !== undefined ? null : previous);
+    const sameInput = compiled.input.resources === appliedCompiled.input.resources;
     setSelectedId((prev) =>
-      out.evaluation.resources.some((r) => r.id === prev) ? prev : mostSevere(out.evaluation.resources),
+      out.evaluation.resources.some((r) => r.id === prev && (!r.inputOccurrence || sameInput))
+        ? prev : mostSevere(out.evaluation.resources),
     );
     return true;
   };
@@ -263,8 +284,12 @@ export function Studio({ lang, onLang }: Props) {
     setTemplateNotice(null);
     setLastTemplateAdditions([]);
   };
-  const apply = (nextFiles: WorkspaceEntry[]) => {
-    if (applyFiles(nextFiles, disabledPolicies)) clearTemplateNotice();
+  const apply = (nextFiles: WorkspaceEntry[], openMobileResults = false) => {
+    const ran = applyFiles(nextFiles, disabledPolicies);
+    setRunAnnounced(ran);
+    if (!ran) return;
+    clearTemplateNotice();
+    if (openMobileResults) showMobilePane("results");
   };
   const togglePolicy = (key: string) => {
     const next = new Set(disabledPolicies);
@@ -277,6 +302,8 @@ export function Studio({ lang, onLang }: Props) {
   const resetWorkspace = () => {
     if (dirty && !window.confirm(t("resetConfirm"))) return;
     clearTemplateNotice();
+    setRunAnnounced(false);
+    showMobilePane("editor");
     const next = createDefaultWorkspace(INITIAL);
     const empty = new Set<string>();
     setFiles(next);
@@ -331,17 +358,36 @@ export function Studio({ lang, onLang }: Props) {
     setExplorerOpen(true);
   };
 
-  const jumpToResource = (resource: Pick<ResourceResult, "kind" | "name" | "namespace">, openEditor = true) => {
-    const targetPath = findFileForResource(latestFiles.current, resource);
-    setTab("resources");
-    if (targetPath) setActivePaths((prev) => ({ ...prev, resources: targetPath }));
-    if (openEditor) setEditorOpen(true);
+  const jumpToResource = (
+    resource: Pick<ResourceResult, "kind" | "name" | "namespace" | "sourceLine" | "inputOccurrence">,
+    openEditor = true,
+  ) => {
+    const draft = latestFiles.current;
+    const exact = findSavedResourceLocation(appliedFiles, draft, resource, appliedCompiled.spans.resources);
+    const needsExact = resource.sourceLine !== undefined || resource.inputOccurrence !== undefined;
+    const target = exact?.path ?? (!needsExact ? findFileForResource(draft, resource) : null);
+    setResourceLocationUnavailable(!target);
     setRevealRule(null);
-    setRevealLine(null);
-    setReveal((previous) => ({ resource, request: (previous?.request ?? 0) + 1 }));
+    if (!target) {
+      setReveal(null);
+      setRevealLine(null);
+      return false;
+    }
+    setTab("resources");
+    setActivePaths((prev) => ({ ...prev, resources: target }));
+    if (openEditor) setEditorOpen(true);
+    if (exact) {
+      setReveal(null);
+      setRevealLine((previous) => ({ ...exact, request: (previous?.request ?? 0) + 1 }));
+    } else {
+      setRevealLine(null);
+      setReveal((previous) => ({ resource, request: (previous?.request ?? 0) + 1 }));
+    }
+    return true;
   };
 
   const jumpToRule = (policy: string, rule: string) => {
+    showMobilePane("editor");
     const targetPath = findFileForRule(latestFiles.current, { policy, rule });
     setTab("policy");
     if (targetPath) setActivePaths((prev) => ({ ...prev, policy: targetPath }));
@@ -414,8 +460,13 @@ export function Studio({ lang, onLang }: Props) {
   const scoreTone =
     score?.value == null ? "text-muted-foreground" : score.value >= 90 ? "text-allow" : score.value >= 60 ? "text-audit-ink" : "text-block";
 
+  const sampleWorkspace = !dirty && !isWorkspaceDirty(appliedFiles, DEFAULT_FILES) && disabledPolicies.size === 0;
+
   return (
     <div className="flex min-h-screen flex-col">
+      <p role="status" aria-atomic="true" className="sr-only">
+        {runAnnounced && score && t("runAnnounced").replace("{blocked}", String(score.blocked)).replace("{total}", String(score.total))}
+      </p>
       <header className="sticky top-0 z-20 border-b bg-card">
         <div className="mx-auto flex max-w-[1900px] flex-wrap items-center gap-3 px-4 py-2.5">
           <div className="mr-auto flex min-w-0 items-center gap-2">
@@ -498,6 +549,45 @@ export function Studio({ lang, onLang }: Props) {
             }}
           />
         </div>
+        <nav aria-label={t("studioViews")} className="border-t bg-card px-4 py-1 lg:hidden">
+          <div className="grid grid-cols-2 gap-1 rounded-md bg-secondary/80 p-0.5">
+            <Button
+              ref={mobileEditorButton}
+              type="button"
+              variant="ghost"
+              aria-pressed={mobilePane === "editor"}
+              aria-controls="studio-editor"
+              onClick={() => showMobilePane("editor")}
+              className={cn("h-11 min-w-0 justify-center px-2 text-xs", mobilePane === "editor" && "bg-card shadow-xs")}
+            >
+              <FileCode2 aria-hidden />
+              {t("studioEdit")}
+              {dirty && (
+                <>
+                  <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-audit-ink" />
+                  <span className="sr-only">{t("unsaved")}</span>
+                </>
+              )}
+            </Button>
+            <Button
+              ref={mobileResultsButton}
+              type="button"
+              variant="ghost"
+              aria-pressed={mobilePane === "results"}
+              aria-controls="studio-results"
+              onClick={() => showMobilePane("results")}
+              className={cn("h-11 min-w-0 justify-center px-2 text-xs", mobilePane === "results" && "bg-card shadow-xs")}
+            >
+              <BarChart3 aria-hidden />
+              {t("studioResults")}
+              {(dirty || (score?.blocked ?? 0) > 0) && (
+                <span className="truncate rounded-sm bg-muted px-1 text-[10px] font-normal text-muted-foreground">
+                  {dirty ? t("studioPrevious") : t("studioBlocked").replace("{n}", String(score?.blocked ?? 0))}
+                </span>
+              )}
+            </Button>
+          </div>
+        </nav>
       </header>
 
       <main
@@ -506,7 +596,11 @@ export function Studio({ lang, onLang }: Props) {
         className="mx-auto grid w-full max-w-[1900px] flex-1 gap-4 px-4 py-4 motion-safe:transition-[grid-template-columns] motion-safe:duration-200 motion-safe:ease-out lg:grid-cols-[var(--editor-width)_minmax(0,1fr)]"
       >
         {/* ---------- editor ---------- */}
-        <div className="relative min-w-0 lg:sticky lg:top-14 lg:self-start">
+        <section
+          id="studio-editor"
+          aria-label={t("studioEdit")}
+          className={cn("relative min-w-0 lg:sticky lg:top-14 lg:self-start", mobilePane === "results" && "hidden lg:block")}
+        >
           {editorOpen && (
             <div
               role="separator"
@@ -521,7 +615,7 @@ export function Studio({ lang, onLang }: Props) {
             </div>
           )}
           {!editorOpen && (
-            <div className="flex justify-center rounded-lg border bg-card p-1.5 shadow-[0_1px_2px_oklch(0.24_0.035_258/0.04)]">
+            <div className="hidden justify-center rounded-lg border bg-card lg:flex p-1.5 shadow-[0_1px_2px_oklch(0.24_0.035_258/0.04)]">
               <Button
                 variant="ghost"
                 size="icon"
@@ -535,14 +629,14 @@ export function Studio({ lang, onLang }: Props) {
               </Button>
             </div>
           )}
-          <div id="editor-content" className={editorOpen ? "block" : "hidden"}>
+          <div id="editor-content" className={editorOpen ? "block" : "lg:hidden"}>
             <section className="overflow-hidden rounded-lg border bg-card shadow-[0_1px_2px_oklch(0.24_0.035_258/0.04)]">
-              <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2 border-b px-2.5 py-2 sm:px-3">
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-8 shrink-0"
+                  className="hidden size-8 shrink-0 lg:inline-flex"
                   onClick={() => setEditorOpen(false)}
                   aria-expanded={editorOpen}
                   aria-controls="editor-content"
@@ -554,7 +648,7 @@ export function Studio({ lang, onLang }: Props) {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-8 gap-1.5 px-2.5 text-xs"
+                  className="h-11 gap-1.5 px-2.5 text-xs lg:h-8"
                   data-testid="toggle-file-rail"
                   aria-expanded={explorerOpen}
                   aria-label={t("toggleFileRail")}
@@ -572,21 +666,21 @@ export function Studio({ lang, onLang }: Props) {
                     options={SOURCES.map((s) => ({ value: s, label: t(`tab_${s}`) }))}
                   />
                 )}
-                <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+                <div className="contents sm:ml-auto sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-2">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-8 gap-1.5 text-xs"
+                        className="h-11 gap-1.5 text-xs lg:h-8"
                         ref={examplesButton}
                         data-testid="examples-menu"
                         aria-label={t("examples")}
                       >
                         <FilePlus2 className="size-3.5" />
                         <span>{t("examples")}</span>
-                        <ChevronDown className="size-3 opacity-70" />
+                        <ChevronDown className="hidden size-3 opacity-70 sm:block" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-72 max-w-[calc(100vw-2rem)]">
@@ -616,12 +710,18 @@ export function Studio({ lang, onLang }: Props) {
                       ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  <Button size="sm" className="h-8" onClick={() => apply(latestFiles.current)}>
+                  <Button size="sm" className="ml-auto h-11 sm:ml-0 lg:h-8" onClick={() => apply(latestFiles.current, true)}>
                     <Play />
                     {t("save")}
                   </Button>
                 </div>
               </div>
+              {sampleWorkspace && (
+                <p className="border-b bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                  <strong className="mr-1.5 font-semibold text-foreground">{t("studioSample")}</strong>
+                  {t("studioSampleHint")}
+                </p>
+              )}
               <div className={cn(templateNotice && "flex flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted/40 px-3 py-1.5")}>
                 <p role="status" aria-atomic="true" data-testid="template-notice" className="min-w-0 text-xs text-foreground">
                   {templateNotice?.kind === "added" &&
@@ -790,7 +890,7 @@ export function Studio({ lang, onLang }: Props) {
                             key={`${tab}:${activeFile.path}`}
                             reveal={tab === "resources" ? reveal : null}
                             revealRule={tab === "policy" ? revealRule : null}
-                            revealLine={revealLine}
+                            revealLine={revealLine?.path && revealLine.path !== activeFile.path ? null : revealLine}
                             label={t(`tab_${tab}`)}
                             value={activeFile.content}
                             onChange={(value) => setFiles((prev) => updateWorkspaceFileContent(prev, activeFile.path, value))}
@@ -845,10 +945,14 @@ export function Studio({ lang, onLang }: Props) {
               )}
             </section>
           </div>
-        </div>
+        </section>
 
         {/* ---------- cluster ---------- */}
-        <div className="min-w-0 space-y-4">
+        <section
+          id="studio-results"
+          aria-label={t("studioResults")}
+          className={cn("min-w-0 space-y-4", mobilePane === "editor" && "hidden lg:block")}
+        >
           <section
             className="rounded-lg border bg-card px-4 py-3.5 shadow-[0_1px_2px_oklch(0.24_0.035_258/0.04)]"
             data-testid="score"
@@ -1007,6 +1111,7 @@ export function Studio({ lang, onLang }: Props) {
                         </p>
                         <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                           {selected.kind}
+                          {selected.inputOccurrence && ` · ${inputOccurrenceLabel(t, selected)}`}
                           {selected.images.length ? ` · ${selected.images.join(", ")}` : ""}
                         </p>
                       </div>
@@ -1015,6 +1120,9 @@ export function Studio({ lang, onLang }: Props) {
                       </span>
                     </div>
                     <p className="text-[13px] leading-relaxed text-foreground">{t(OUTCOME_META[selected.outcome].exp)}</p>
+                    {resourceLocationUnavailable && (
+                      <p role="status" className="text-xs text-muted-foreground">{t("staleResourceLocation")}</p>
+                    )}
                     {selected.unevaluated > 0 && (
                       <p className="text-xs font-medium text-audit-ink">
                         {selected.unevaluated} {t("incRules")}
@@ -1045,18 +1153,29 @@ export function Studio({ lang, onLang }: Props) {
                       {!!selected.owners?.length && (
                         <span>
                           Owner:{" "}
-                          {selected.owners.map((o, i) => (
-                            <span key={i}>
-                              {i > 0 ? ", " : ""}
-                              <button
-                                type="button"
-                                className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-primary"
-                                onClick={() => jumpToResource({ kind: o.kind, name: o.name, namespace: selected.namespace })}
-                              >
-                                {o.kind}/{o.name}
-                              </button>
-                            </span>
-                          ))}
+                          {selected.owners.map((o, i) => {
+                            const match = resources.filter((row) => row.kind === o.kind &&
+                              row.name === o.name && row.namespace === selected.namespace);
+                            const owner = match[0] ?? { kind: o.kind, name: o.name, namespace: selected.namespace };
+                            return (
+                              <span key={i}>
+                                {i > 0 ? ", " : ""}
+                                {match.length > 1 ? (
+                                  <span title={t("ambiguousOwner")}>{o.kind}/{o.name}</span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-primary"
+                                    onClick={() => {
+                                      if (jumpToResource(owner)) showMobilePane("editor");
+                                    }}
+                                  >
+                                    {o.kind}/{o.name}
+                                  </button>
+                                )}
+                              </span>
+                            );
+                          })}
                         </span>
                       )}
                     </div>
@@ -1141,6 +1260,7 @@ export function Studio({ lang, onLang }: Props) {
                         </span>
                         <span className="block truncate text-[11px] text-muted-foreground">
                           {r.kind}
+                          {r.inputOccurrence && ` · ${inputOccurrenceLabel(t, r)}`}
                           {r.kind === "Pod" && r.nodeName ? ` · ${r.nodeName}` : ""}
                         </span>
                       </span>
@@ -1186,6 +1306,7 @@ export function Studio({ lang, onLang }: Props) {
                             setTab("policy");
                             setActivePaths((prev) => ({ ...prev, policy: srcPath }));
                             setEditorOpen(true);
+                            showMobilePane("editor");
                           }}
                           className="ml-auto cursor-pointer rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
                         >
@@ -1208,7 +1329,7 @@ export function Studio({ lang, onLang }: Props) {
               )}
             </Panel>
           )}
-        </div>
+        </section>
       </main>
       <footer className="border-t bg-card/60">
         <div className="mx-auto max-w-[1900px] px-4 py-2.5">

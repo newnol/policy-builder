@@ -142,7 +142,7 @@ export function layoutMap(
 
 function makeCard(name: string, all: ResourceResult[], groupBy: "namespace" | "node", aggregate: boolean): MapGroup {
   const namespace = groupBy === "namespace" ? all.find((r) => r.kind === "Namespace") : undefined;
-  const members = namespace ? all.filter((r) => r.kind !== "Namespace") : all;
+  const members = namespace ? all.filter((r) => r.id !== namespace.id) : all;
   const memberIds = members.map((r) => r.id);
   const namespaceId = namespace?.id ?? null;
   const namespaceWidth = namespace ? 280 : 0;

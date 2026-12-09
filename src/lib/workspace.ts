@@ -257,6 +257,23 @@ export function findFileForRule(entries: readonly WorkspaceEntry[], rule: RuleId
   return null;
 }
 
+/** Map a saved result to its exact source row; an edited draft could reorder duplicates. */
+export function findSavedResourceLocation(
+  applied: readonly WorkspaceEntry[],
+  drafts: readonly WorkspaceEntry[],
+  resource: Pick<ResourceResult, "sourceLine">,
+  spans = compileRole(applied, "resources").spans,
+): { path: string; line: number } | null {
+  const line = resource.sourceLine;
+  if (line === undefined) return null;
+  const span = spans.find((entry) => line >= entry.startLine && line <= entry.endLine);
+  if (!span) return null;
+  const saved = applied.find((entry) => entry.path === span.path);
+  const draft = drafts.find((entry) => entry.path === span.path && entry.role === "resources" && entry.enabled);
+  if (!saved || !draft || saved.content !== draft.content) return null;
+  return { path: span.path, line: line - span.startLine + 1 };
+}
+
 export function findFileForResource(
   entries: readonly WorkspaceEntry[],
   resource: Pick<ResourceResult, "kind" | "name" | "namespace">,
