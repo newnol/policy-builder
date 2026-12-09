@@ -1015,7 +1015,7 @@ export function Studio({ lang, onLang }: Props) {
                             </div>
                             <p className={cn("mt-0.5 text-[11px] font-medium", TYPE_LABEL[r.type].text)}>
                               {TYPE_LABEL[r.type].label}
-                              {r.type === "validate" || r.type === "verifyImages" ? ` · ${ACTION_LABEL[r.action]}` : ""}
+                              {r.action && (r.type === "validate" || r.type === "verifyImages") ? ` · ${ACTION_LABEL[r.action]}` : ""}
                             </p>
                             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{r.message[lang]}</p>
                             {r.changes.map((c) => (
