@@ -194,8 +194,22 @@ const hasCondition = (patch: Obj) =>
     return m !== null && (m[1] === undefined || m[1] === "<");
   });
 
-/** Applies a mutate.patchStrategicMerge overlay; `changes` collects the fields that changed. */
-export function strategicMerge(target: unknown, patch: unknown, path: string, changes: string[]): unknown {
+export interface MergeChange {
+  path: string;
+  /** Structural key, not inferred from a display path containing dots or brackets. */
+  rootKey: string | undefined;
+  value: unknown;
+}
+
+/** Applies a strategic merge. The caller must redact sensitive changes before formatting them. */
+export function strategicMerge(
+  target: unknown,
+  patch: unknown,
+  path: string,
+  changes: MergeChange[],
+  rootKey?: string,
+): unknown {
+  const record = (path: string, value: unknown, key = rootKey) => changes.push({ path, rootKey: key, value });
   if (isObj(patch)) {
     if (!conditionsHold(target, patch)) return target;
     const base: Obj = isObj(target) ? { ...target } : {};
@@ -207,18 +221,18 @@ export function strategicMerge(target: unknown, patch: unknown, path: string, ch
       if (m?.[1] === "+") {
         if (base[key] === undefined) {
           base[key] = clean(v);
-          changes.push(`${at}: ${JSON.stringify(base[key])}`);
+          record(at, base[key], rootKey ?? key);
         }
         continue;
       }
-      base[key] = strategicMerge(base[key], v, at, changes);
+      base[key] = strategicMerge(base[key], v, at, changes, rootKey ?? key);
     }
     return base;
   }
   if (Array.isArray(patch)) {
     if (!Array.isArray(target)) {
       const next = clean(patch);
-      changes.push(`${path}: ${JSON.stringify(next)}`);
+      record(path, next);
       return next;
     }
     let list: unknown[] = [...target];
@@ -226,23 +240,24 @@ export function strategicMerge(target: unknown, patch: unknown, path: string, ch
       if (!isObj(p)) {
         if (!list.includes(p)) {
           list.push(p);
-          changes.push(`${path}[+]: ${JSON.stringify(p)}`);
+          record(`${path}[+]`, p);
         }
         continue;
       }
       if (hasCondition(p)) {
-        list = list.map((el, i) => strategicMerge(el, p, `${path}[${i}]`, changes));
+        list = list.map((el, i) => strategicMerge(el, p, `${path}[${i}]`, changes, rootKey));
         continue;
       }
       const i = list.findIndex((el) => isObj(el) && el["name"] !== undefined && el["name"] === p["name"]);
-      if (i >= 0) list[i] = strategicMerge(list[i], p, `${path}[${i}]`, changes);
+      if (i >= 0) list[i] = strategicMerge(list[i], p, `${path}[${i}]`, changes, rootKey);
       else {
-        list.push(clean(p));
-        changes.push(`${path}[+]: ${JSON.stringify(clean(p))}`);
+        const added = clean(p);
+        list.push(added);
+        record(`${path}[+]`, added);
       }
     }
     return list;
   }
-  if (target !== patch) changes.push(`${path}: ${JSON.stringify(patch)}`);
+  if (target !== patch) record(path, patch);
   return patch;
 }

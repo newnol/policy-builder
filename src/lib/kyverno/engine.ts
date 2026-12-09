@@ -4,7 +4,7 @@ import { celError, celEval, nativeCelInputError } from "./cel";
 import { evaluateLiteralConditions } from "./deny-conditions";
 import { prepareStaticRule, staticInputs, substituteStatic, UNRESOLVED, type StaticInputs } from "./static-context";
 import { evaluatePodSecurity } from "./pod-security";
-import { glob, invalidSelectorExpression, isObj, matchPattern, matchSelector, strategicMerge } from "./pattern";
+import { glob, invalidSelectorExpression, isObj, matchPattern, matchSelector, strategicMerge, type MergeChange } from "./pattern";
 import type {
   Action,
   EngineError,
@@ -113,7 +113,7 @@ interface Env {
 interface RunOut {
   status: RuleStatus;
   message: L;
-  changes?: string[];
+  changes?: MergeChange[];
   obj?: Obj;
   generated?: GenItem[];
 }
@@ -236,14 +236,26 @@ const toAction = (v: unknown): Action => {
   return s === "enforce" ? "Enforce" : s === "warn" ? "Warn" : "Audit";
 };
 
-/** Secret payloads are never surfaced in result previews. */
-const redactSecrets = (o: Obj): Obj => {
-  if (kindOf(o) !== "Secret") return o;
-  const copy = structuredClone(o);
-  delete copy["data"];
-  delete copy["stringData"];
+const SECRET_FIELDS = new Set(["data", "stringData"]);
+const redactSecrets = (o: Obj, secret: boolean): Obj => {
+  if (!secret) return o;
+  const copy = { ...o };
+  for (const key of SECRET_FIELDS) delete copy[key];
   return copy;
 };
+
+/** Keep a single, paths-only indicator for each changed Secret payload field. */
+function describeChanges(changes: MergeChange[], secret: boolean): string[] {
+  const redacted = new Set<string>();
+  return changes.flatMap(({ path, rootKey, value }) => {
+    if (secret && rootKey !== undefined && SECRET_FIELDS.has(rootKey)) {
+      if (redacted.has(rootKey)) return [];
+      redacted.add(rootKey);
+      return [rootKey];
+    }
+    return [`${path}: ${JSON.stringify(value)}`];
+  });
+}
 const unsupported = (what: string): RunOut => ({
   status: "error",
   message: l(`Chưa mô phỏng được: ${what}.`, `Not simulated yet: ${what}.`),
@@ -457,7 +469,7 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           }
           const resolvedPatch = match.resolve(patch);
           if (resolvedPatch === UNRESOLVED) return unsupported("{{ variables }}");
-          const changes: string[] = [];
+          const changes: MergeChange[] = [];
           const next = strategicMerge(o, resolvedPatch, "", changes);
           if (!changes.length || !isObj(next))
             return { status: "pass", message: l("Không cần sửa gì.", "Nothing to change.") };
@@ -885,7 +897,8 @@ export function runEngine(input: EngineInput): EngineOutput {
     const kind = kindOf(original);
     const ns = CLUSTER_SCOPED.has(kind) ? "" : str(dig(original, "metadata", "namespace"), "default");
     let current = original;
-    const results: RuleResult[] = [];
+    const results: (Omit<RuleResult, "changes"> & { changes: MergeChange[] })[] = [];
+    let secret = kind === "Secret";
     const generated: GenItem[] = [];
     let blocked = false;
     for (const stage of STAGE_ORDER) {
@@ -902,7 +915,11 @@ export function runEngine(input: EngineInput): EngineOutput {
           message: r.message,
           changes: r.changes ?? [],
         });
-        if (r.obj) current = r.obj;
+        if (r.obj) {
+          current = r.obj;
+          // Simulation permits a patch to alter kind; do not let it unmark a Secret.
+          secret ||= kindOf(current) === "Secret";
+        }
         if (r.generated) generated.push(...r.generated);
         if (r.status === "fail" && unit.action === "Enforce") blocked = true;
       }
@@ -940,7 +957,7 @@ export function runEngine(input: EngineInput): EngineOutput {
       unevaluated,
       mutated: results.some((r) => r.status === "mutated"),
       generated,
-      results,
+      results: results.map((r) => ({ ...r, changes: describeChanges(r.changes, secret) })),
       images: imagesOf(original),
       nodeName: kind === "Pod" ? str(dig(original, "spec", "nodeName")) : "",
       viaTemplate: kind !== "Pod" && podView(original) !== null,
@@ -948,7 +965,7 @@ export function runEngine(input: EngineInput): EngineOutput {
       labels: labelsOf(original),
       owners: list(dig(original, "metadata", "ownerReferences")).filter(isObj).map((owner) => ({ kind: str(owner["kind"]), name: str(owner["name"]) })),
       ...(results.some((r) => r.status === "mutated")
-        ? { beforeYaml: stringify(redactSecrets(original)), afterYaml: stringify(redactSecrets(current)) }
+        ? { beforeYaml: stringify(redactSecrets(original, secret)), afterYaml: stringify(redactSecrets(current, secret)) }
         : {}),
     };
   });
