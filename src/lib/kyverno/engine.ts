@@ -1,4 +1,4 @@
-import { isMap, isSeq, LineCounter, parseAllDocuments, stringify } from "yaml";
+import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, stringify } from "yaml";
 import { attachmentProblem, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams } from "./admission-attachments";
 import { celError, celEval, nativeCelInputError } from "./cel";
 import { evaluateLiteralConditions } from "./deny-conditions";
@@ -715,7 +715,12 @@ function parseDocs(text: string, source: Source): {
       errors.push({ source, message: same(first.message.split("\n")[0] ?? first.message), ...(line ? { line } : {}) });
       continue;
     }
-    if (doc.contents === null) continue;
+    const contents = doc.contents;
+    if (contents === null) continue;
+    // An unadorned empty document is a YAML separator, not a missing policy.
+    // Explicit nulls, empty quoted strings and non-object List items still count.
+    if (source === "policy" && isScalar(contents) && contents.value === null &&
+        contents.source === "" && !contents.tag && !contents.anchor) continue;
     const js: unknown = doc.toJS();
     const isList = isObj(js) && kindOf(js) === "List";
     const entries = isList ? list(js["items"]) : [js];
@@ -814,6 +819,13 @@ export function runEngine(input: EngineInput): EngineOutput {
   const errors = [...policy.errors, ...resources.errors, ...context.errors];
 
   const warnings: L[] = [];
+  if (policy.skipped)
+    warnings.push(
+      l(
+        `Bỏ qua giá trị YAML trong policy vì không phải đối tượng (số lượng: ${policy.skipped}).`,
+        `Skipped policy YAML values that are not objects (count: ${policy.skipped}).`,
+      ),
+    );
   const units: Unit[] = [];
   const infos: PolicyInfo[] = [];
   const attachments = [...policy.docs, ...context.docs];
@@ -1009,7 +1021,7 @@ export function runEngine(input: EngineInput): EngineOutput {
       policies: infos,
       warnings,
       score: computeScore(out),
-      complete: unsupported === 0 && unevaluatedRules === 0 && incompleteObjects === 0 && resources.skipped === 0,
+      complete: unsupported === 0 && policy.skipped === 0 && unevaluatedRules === 0 && incompleteObjects === 0 && resources.skipped === 0,
       unevaluatedRules,
     },
   };

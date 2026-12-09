@@ -71,7 +71,7 @@ Engine mutation results omit top-level Secret `data` and `stringData` from befor
 - Background scanning and PolicyReport generation are out of scope: Audit is reported as a simulated outcome only.
 - `mutate` `patchesJson6902` and `foreach` are listed as Unsupported rather than approximated.
 
-An applicable unsupported rule reports “not simulated” (status `error`) and marks the run incomplete. A resource is not shown as a clean pass when any of its rules could not be evaluated.
+An applicable unsupported rule reports “not simulated” (status `error`) and marks the run incomplete. A resource is not shown as a clean pass when any of its rules could not be evaluated. Explicit scalar or array values in the policy input (including non-object entries inside a Kubernetes List) are skipped with a warning and mark overall coverage incomplete; valid policy results stay intact. Empty YAML separators and comment-only documents do not count.
 
 ### Pod security scope
 
