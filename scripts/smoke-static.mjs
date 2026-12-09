@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 // Exercise the built site, not the development server. The caller serves dist/client.
 const origin = "http://127.0.0.1:4173";
-const chrome = spawn("google-chrome", ["--headless", "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-port=9223", "--user-data-dir=/tmp/policy-builder-chrome", `${origin}/?lang=en`], { stdio: "ignore" });
+const chrome = spawn("google-chrome", ["--headless", "--window-size=1440,950", "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-port=9223", "--user-data-dir=/tmp/policy-builder-chrome", `${origin}/?lang=en`], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 try {
   let pages;
@@ -70,6 +70,7 @@ try {
   }
   assert.ok(fitted, "Initial cluster map did not auto-fit to overview");
   assert.ok(await evaluate(`!!document.querySelector('[aria-label="Search resources"]')`), "English view did not render");
+  assert.ok(await evaluate(`document.querySelector('#studio-editor').getClientRects().length > 0 && document.querySelector('#studio-results').getClientRects().length > 0`), "Desktop should retain two visible panes");
   await evaluate('document.querySelector(".cm-content").focus()');
   await call("Input.insertText", { text: `# ${MARKER}\n# static-smoke-test\n` });
   await sleep(200);
@@ -132,7 +133,36 @@ try {
   await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await reloadAndWait();
   assert.ok(await evaluate(`getComputedStyle(document.querySelector('main')).gridTemplateColumns.split(' ').filter(Boolean).length === 1`), "Layout did not stack to one column on a narrow viewport");
-  assert.ok(await evaluate(`!!document.querySelector('[aria-label="Search resources"]')`), "Search was not usable on a narrow viewport");
+  const activeView = (view) =>
+    evaluate(`document.querySelector('[aria-controls="studio-${view}"]').getAttribute('aria-pressed') === 'true'`);
+  const tapView = async (view) => {
+    const point = await evaluate(`(() => {
+      const box = document.querySelector('[aria-controls="studio-${view}"]').getBoundingClientRect();
+      return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+    })()`);
+    await call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await sleep(200);
+  };
+  assert.ok(await activeView("editor"), "Mobile first-run should open the labelled sample editor");
+  assert.ok(await evaluate(`document.body.innerText.includes("Sample workspace.")`), "Starting YAML was not identified as the built-in sample");
+  await tapView("results");
+  assert.ok(await activeView("results"), "Tap did not open sample results on mobile");
+  assert.ok(await evaluate(`document.querySelector('[data-testid="score"]').getBoundingClientRect().top < 260`), "Results were buried below the mobile editor");
+  assert.ok(await evaluate(`document.querySelector('[aria-label="Search resources"]').getClientRects().length > 0`), "Search was not usable on a narrow viewport");
+  await tapView("editor");
+  await evaluate('document.querySelector(".cm-content").focus()');
+  await call("Input.insertText", { text: `# ${MARKER} mobile draft
+` });
+  await tapView("results");
+  assert.ok(await evaluate(`document.querySelector('[data-testid="stale-note"]').getClientRects().length > 0`), "Mobile results failed to tell the user that their unsaved draft was not applied");
+  await tapView("editor");
+  assert.ok(await evaluate(`document.querySelector('.cm-content').innerText.includes('mobile draft')`), "Changing the mobile view lost the unsaved YAML");
+  await evaluate('document.querySelector(".cm-content").focus()');
+  await call("Input.dispatchKeyEvent", { type: "keyDown", key: "s", code: "KeyS", windowsVirtualKeyCode: 83, modifiers: 2 });
+  await call("Input.dispatchKeyEvent", { type: "keyUp", key: "s", code: "KeyS", windowsVirtualKeyCode: 83, modifiers: 2 });
+  assert.ok(await activeView("editor"), "Keyboard Save should not move the editor view");
+  assert.ok(await evaluate(`document.activeElement?.classList.contains('cm-content') && document.querySelector('[data-testid="save-state"]').textContent.trim() === 'Applied'`), "Keyboard Save did not keep editor focus and apply the draft");
   // Check template staging and applying from the real route with keyboard
   // input. At 390 px, the menu and reminder must fit the viewport.
   const priorRows = await evaluate(`document.querySelector('[data-testid="resource-list"]').innerText`);
@@ -162,7 +192,10 @@ try {
   assert.equal(await evaluate(`document.querySelector('[data-testid="resource-list"]').innerText`), priorRows, "Pack insert silently ran a new evaluation");
   assert.ok(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth`), "Draft feedback caused horizontal overflow");
   await evaluate(`Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Save & run').click()`);
+  assert.ok(await activeView("results"), "Mobile Save & run did not open the results view");
+  assert.ok(await evaluate(`document.activeElement?.getAttribute('aria-controls') === 'studio-results'`), "Mobile Save & run left focus inside the hidden editor");
   assert.ok(await evaluate(`document.querySelector('[data-testid="resource-list"]').innerText.includes("disallow-host-probes-violating")`), "Save & run did not evaluate the pack demo");
+  assert.ok(await evaluate(`Array.from(document.querySelectorAll('[role="status"]')).some((el) => el.textContent.includes('Results updated.'))`), "Explicit Save & run did not announce the result");
   assert.ok(await evaluate(`!document.querySelector('[data-testid="stale-note"]')`), "Explicit save did not clear stale status");
   await call("Emulation.clearDeviceMetricsOverride");
   await sleep(500);

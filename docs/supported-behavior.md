@@ -57,6 +57,10 @@ Supported operators: `Equals`, `NotEquals`, `AnyIn`, `AllIn`, `AnyNotIn`, `AllNo
 
 The simulator compares literal scalars and common quantities (e.g. `128Mi`) and durations (e.g. `1h30m`). Templates in operands, wildcards, range or JSON-encoded sets, empty condition groups, and unsupported operand types/units or precision give **not simulated**, including in a group with another known result. See [Kyverno condition operators](https://kyverno.io/docs/policy-types/cluster-policy/preconditions/#operators). This is a browser subset, not full upstream validation.
 
+## Repeated input identities
+
+Inputs with the same kind, namespace and name are separate examples, never merged into one result. Each gets a numbered row and keeps its own verdict on the map and in the resource list. They are not evidence that both objects coexist in one cluster. A result points to its exact saved YAML row; if that source file was edited, save and run again before jumping to the row.
+
 ## Secret mutation previews
 
 Engine mutation results omit top-level Secret `data` and `stringData` from before/after YAML. A changed payload is shown only as its field name, without keys or values. The simulated object still includes its payload for subsequent rules. This is preview redaction, not workspace sanitization: editor input and exported workspaces preserve source YAML, and policy messages or other fields can contain sensitive text.

@@ -1,10 +1,18 @@
-import type { L, Lang } from "./kyverno/types";
+import type { L, Lang, ResourceResult } from "./kyverno/types";
 
 const l = (vi: string, en: string): L => ({ vi, en });
 
 export const DICT = {
   tagline: l("Viết Kyverno policy, lưu, và xem nó chặn gì, báo gì trong cluster", "Write a Kyverno policy, save, and see what it blocks and reports in the cluster"),
   langAria: l("Ngôn ngữ", "Language"),
+  studioViews: l("Khu vực làm việc", "Studio view"),
+  studioEdit: l("Soạn YAML", "Edit YAML"),
+  studioResults: l("Kết quả", "Results"),
+  studioPrevious: l("Lần trước", "Previous run"),
+  studioBlocked: l("{n} bị chặn", "{n} blocked"),
+  studioSample: l("Workspace mẫu.", "Sample workspace."),
+  studioSampleHint: l("Sửa YAML rồi chọn Lưu & chạy. Phần kết quả cho biết policy đã chặn gì.", "Edit YAML and choose Save & run. The results show what the policy blocked."),
+  runAnnounced: l("Đã cập nhật kết quả. {blocked} trên {total} tài nguyên bị chặn.", "Results updated. {blocked} of {total} resources blocked."),
   editorAria: l("Tệp đang soạn", "File being edited"),
   tab_policy: l("Policy", "Policy"),
   tab_resources: l("Tài nguyên", "Resources"),
@@ -117,6 +125,9 @@ export const DICT = {
   map_filter_by: l("Lọc bản đồ theo policy này", "Filter the map by this policy"),
   map_policy_zero: l("{p} không khớp tài nguyên nào. Kiểm tra mục match.", "{p} matches no resources. Check its match block."),
   map_mutate_dropped: l("Thay đổi mutate bị bỏ vì tài nguyên bị chặn.", "The mutation is discarded because the resource is blocked."),
+  inputOccurrence: l("Mục {index}/{total}", "Input {index}/{total}"),
+  ambiguousOwner: l("Tham chiếu owner khớp nhiều dòng đầu vào.", "The owner reference matches multiple input rows."),
+  staleResourceLocation: l("Tệp nguồn đã thay đổi. Lưu & chạy để nhảy đến đúng dòng YAML.", "The source file changed. Save & run to jump to the exact YAML row."),
   map_unevaluated: l("+{n} chưa mô phỏng", "+{n} not simulated"),
   map_no_node: l("chưa có node", "no node"),
   map_zoom_in: l("Phóng to", "Zoom in"),
@@ -134,3 +145,9 @@ export const makeT =
   (lang: Lang): T =>
   (key) =>
     DICT[key][lang];
+
+
+export function inputOccurrenceLabel(t: T, row: Pick<ResourceResult, "inputOccurrence">): string {
+  const at = row.inputOccurrence;
+  return at ? t("inputOccurrence").replace("{index}", String(at.index)).replace("{total}", String(at.total)) : "";
+}

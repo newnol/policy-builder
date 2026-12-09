@@ -24,7 +24,12 @@ export interface RuleResult {
 }
 
 export interface ResourceResult {
+  /** Original kind/ns/name ID for unique rows; disambiguated for repeated inputs. */
   id: string;
+  /** Occurrence among colliding rows in the saved input (one-based). */
+  inputOccurrence?: { index: number; total: number };
+  /** Resource start line in the compiled resources YAML (one-based). */
+  sourceLine?: number;
   kind: string;
   name: string;
   /** Empty for cluster-scoped resources. */

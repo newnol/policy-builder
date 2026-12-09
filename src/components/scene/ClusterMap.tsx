@@ -13,7 +13,7 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { OUTCOME_META, STATUS_META, TYPE_LABEL } from "@/components/studio/parts";
-import { makeT, type T } from "@/lib/i18n";
+import { inputOccurrenceLabel, makeT, type T } from "@/lib/i18n";
 import { layoutMap, MAP_AGGREGATE_ABOVE, TILE_H, TILE_W, type MapGroup, type MapSlot } from "@/lib/kyverno/layout";
 import type { Action, Lang, Outcome, ResourceResult, RuleResult } from "@/lib/kyverno/types";
 import { cn } from "@/lib/utils";
@@ -177,7 +177,11 @@ function Tile({
 }) {
   const look = LOOK[res.outcome];
   const { x, y } = slot;
-  const name = res.name.length > 16 ? `${res.name.slice(0, 7)}…${res.name.slice(-7)}` : res.name;
+  const suffix = res.inputOccurrence ? ` #${res.inputOccurrence.index}` : "";
+  const nameRoom = 16 - suffix.length;
+  const name = suffix
+    ? (res.name.length > nameRoom ? `${res.name.slice(0, nameRoom - 1)}…` : res.name) + suffix
+    : res.name.length > 16 ? `${res.name.slice(0, 7)}…${res.name.slice(-7)}` : res.name;
   const tail = res.unevaluated > 0 && res.outcome !== "unknown" ? t("map_unevaluated").replace("{n}", String(res.unevaluated)) : "";
   const extra = tail ? ` · ${tail}` : "";
   const lead = groupBy === "node" && res.namespace ? `${res.kind} · ${res.namespace}` : res.kind;
@@ -187,7 +191,8 @@ function Tile({
   const sub = cut && tail ? `${cut}${extra}` : cut || tail;
   const iconSize = far ? 14 * 1.6 : 14;
   const nsPart = res.namespace ? `, ${t("map_namespace")} ${res.namespace}` : "";
-  const label = `${res.kind} ${res.name}${nsPart}: ${labels.outcome[res.outcome]}`;
+  const occurrence = inputOccurrenceLabel(t, res);
+  const label = `${res.kind} ${res.name}${nsPart}${occurrence ? `, ${occurrence}` : ""}: ${labels.outcome[res.outcome]}`;
   const open = () => {
     if (!off) onOpen(res.id);
   };
@@ -321,13 +326,16 @@ function Card({
     const selected = namespace.id === selectedId;
     const look = LOOK[namespace.outcome];
     const open = () => onOpen(namespace.id);
+    const occurrence = inputOccurrenceLabel(t, namespace);
+    const suffix = namespace.inputOccurrence ? ` #${namespace.inputOccurrence.index}` : "";
+    const space = 13 - suffix.length;
     return (
       <g
         role="button"
         tabIndex={off ? -1 : 0}
         aria-disabled={off || undefined}
         aria-pressed={selected}
-        aria-label={`${namespace.kind} ${name}: ${labels.outcome[namespace.outcome]}`}
+        aria-label={`${namespace.kind} ${name}${occurrence ? `, ${occurrence}` : ""}: ${labels.outcome[namespace.outcome]}`}
         data-id={namespace.id}
         onClick={off ? undefined : open}
         onKeyDown={off ? undefined : onKey(open)}
@@ -337,7 +345,7 @@ function Card({
           className={cn(look.rect, selected && "stroke-foreground stroke-[2.5]")} />
         <Glyph icon={look.icon} x={x + PAD + 5} y={y + 13} size={14} className={look.text} />
         <text x={x + PAD + 23} y={y + 24} className="text-[12px] font-semibold fill-foreground">
-          {name.length > 13 ? `${name.slice(0, 12)}…` : name}
+          {name.length > space ? `${name.slice(0, space - 1)}…` : name}{suffix}
         </text>
       </g>
     );
@@ -441,13 +449,14 @@ function Details({
   const sorted = [...res.results].sort((a, b) => order[a.status] - order[b.status]);
   const rows = showPass ? sorted : sorted.filter((r) => r.status !== "pass");
   const hidden = sorted.length - rows.length;
-  const subtitle = [res.kind, res.namespace, res.kind === "Pod" ? (res.nodeName || t("map_no_node")) : ""].filter(Boolean).join(" · ");
+  const occurrence = inputOccurrenceLabel(t, res);
+  const subtitle = [res.kind, res.namespace, occurrence, res.kind === "Pod" ? (res.nodeName || t("map_no_node")) : ""].filter(Boolean).join(" · ");
 
   return (
     <div
       ref={popRef}
       role="dialog"
-      aria-label={res.name}
+      aria-label={occurrence ? `${res.name}, ${occurrence}` : res.name}
       className="absolute z-10 flex w-[min(460px,calc(100%-16px))] max-h-[calc(100%-16px)] flex-col rounded-lg border bg-card shadow-lg"
     >
       <div className="flex items-start gap-3 border-b p-3">
