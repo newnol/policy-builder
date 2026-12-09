@@ -4,7 +4,7 @@ import { workloadIcon } from "@/lib/kyverno/workload-icon";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { inputOccurrenceLabel, makeT, type DictKey } from "@/lib/i18n";
+import { inputOccurrenceLabel, makeT, scoreScopeLabel, type DictKey } from "@/lib/i18n";
 import { evaluateWithEngine } from "@/lib/engines";
 import { filterPolicyDocs, listPolicies } from "@/lib/kyverno/engine";
 import { reviewImport, type ImportedFile, type ReviewItem } from "@/lib/import";
@@ -49,6 +49,7 @@ import { cn } from "@/lib/utils";
 import { ACTION_LABEL, OUTCOME_META, OUTCOMES, Panel, Segmented, STATUS_META, TYPE_LABEL } from "./parts";
 import { WorkspaceFiles } from "./WorkspaceFiles";
 import { RequireLabelsDemo } from "./RequireLabelsDemo";
+import { CoverageNote } from "./CoverageNote";
 import type { RevealLineRequest } from "./YamlEditor";
 
 const ClusterMap = lazy(() => import("@/components/scene/ClusterMap"));
@@ -103,6 +104,7 @@ interface Props {
 export function Studio({ lang, onLang }: Props) {
   const t = useMemo(() => makeT(lang), [lang]);
   const mainRef = useRef<HTMLElement>(null);
+  const runNotes = useRef<HTMLDivElement>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>("editor");
   const [runAnnounced, setRunAnnounced] = useState(false);
   const mobileEditorButton = useRef<HTMLButtonElement>(null);
@@ -1133,7 +1135,7 @@ export function Studio({ lang, onLang }: Props) {
                 <p className="text-xs font-medium text-muted-foreground">{t("score")}</p>
               </div>
               <p className="text-xs tabular-nums text-muted-foreground">
-                {score?.value == null ? t("scoreNone") : `${score.inScope}/${score.total} ${t("inScope")}`}
+                {scoreScopeLabel(t, score)}
               </p>
             </div>
             <div className="mt-2.5 flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
@@ -1170,12 +1172,7 @@ export function Studio({ lang, onLang }: Props) {
                 );
               })}
             </ul>
-            {evaluation && !evaluation.complete && (
-              <p className="mt-2 text-xs font-medium text-audit-ink" data-testid="incomplete-note">
-                {t("incRun")}
-                {evaluation.unevaluatedRules > 0 ? ` (${evaluation.unevaluatedRules} ${t("incRules")})` : ""}
-              </p>
-            )}
+            {evaluation && <CoverageNote evaluation={evaluation} t={t} onViewNotes={() => runNotes.current?.focus()} />}
             {dirty && evaluation && (
               <p className="mt-2 text-xs font-medium text-audit-ink" data-testid="stale-note">
                 {t("staleRun")}
@@ -1485,7 +1482,13 @@ export function Studio({ lang, onLang }: Props) {
                 })}
               </ul>
               {evaluation.warnings.length > 0 && (
-                <div className="border-t bg-muted/25 px-3.5 py-2.5 text-xs">
+                <div
+                  ref={runNotes}
+                  role="region"
+                  aria-label={t("warnings")}
+                  tabIndex={-1}
+                  className="scroll-mt-40 border-t bg-muted/25 px-3.5 py-2.5 text-xs"
+                >
                   <p className="font-medium text-audit-ink">{t("warnings")}</p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
                     {evaluation.warnings.map((w) => (

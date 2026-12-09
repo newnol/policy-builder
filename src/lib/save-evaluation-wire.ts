@@ -217,6 +217,8 @@ function isEvaluation(value: unknown): value is Evaluation {
   if (
     !isRecord(value) ||
     typeof value["complete"] !== "boolean" ||
+    !isCount(value["skippedResourceInputs"]) ||
+    (value["complete"] && value["skippedResourceInputs"] > 0) ||
     !listOf(value["resources"], isResource) ||
     !listOf(value["policies"], isPolicy) ||
     !listOf(value["warnings"], isMessage)
