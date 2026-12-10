@@ -1,0 +1,6 @@
+Kubernetes resource icons: deploy.svg, ing.svg, ns.svg, pod.svg, svc.svg.
+Copyright the Kubernetes Authors. Unmodified from:
+https://github.com/kubernetes/community/tree/7a1b923be4136cfe87d29d77ea4836b766870034/icons/svg/resources/unlabeled
+The upstream set is dual-licensed (Apache-2.0 or CC-BY-4.0). This distribution
+uses Apache-2.0; see /licenses/kubernetes-community-Apache-2.0.txt.
+The Kubernetes mark is subject to the Linux Foundation Trademark Usage Guidelines.

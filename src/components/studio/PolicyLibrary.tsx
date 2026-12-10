@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, BookOpen, ChevronRight, Plus } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronRight, ExternalLink, Plus } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -13,6 +13,8 @@ import type { Lang } from "@/lib/kyverno/types";
 import type { WorkspaceEntry } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
 import { LibrarySamplePods } from "./LibrarySamplePods";
+import { PolicyLibraryFlow } from "./PolicyLibraryFlow";
+import { policyReference } from "@/lib/kyverno/library-references";
 
 type Sample = (typeof libraryGroups)[number]["items"][number];
 const sampleKey = (sample: Sample) => sample.path ?? sample.id;
@@ -53,6 +55,12 @@ export function PolicyLibrary({
     .map((key) => allSamples.get(key)!)
     .filter((sample) => !existing.has(sample.yaml.trim()));
   const count = batch.length;
+  const available = group.items.filter((sample) => !existing.has(sample.yaml.trim()));
+  const availableKeys = available.map(sampleKey);
+  const countInGroup = availableKeys.filter((key) => selected.has(key)).length;
+  const allInGroup = countInGroup > 0 && countInGroup === availableKeys.length;
+  const partInGroup = countInGroup > 0 && !allInGroup;
+  const reference = policyReference(item.id);
   const title = tx("Policy library", "Thư viện policy");
   const policyNoun = count === 1 ? "policy" : "policies";
   const addLabel = count
@@ -76,12 +84,13 @@ export function PolicyLibrary({
     setPeekKey("");
     setDetail(false);
   };
-  const toggle = (sample: Sample, checked: boolean) => {
-    const key = sampleKey(sample);
+  const toggleKeys = (keys: readonly string[], checked: boolean) => {
     setSelected((previous) => {
       const next = new Set(previous);
-      if (checked) next.add(key);
-      else next.delete(key);
+      for (const key of keys) {
+        if (checked) next.add(key);
+        else next.delete(key);
+      }
       return next;
     });
   };
@@ -132,6 +141,21 @@ export function PolicyLibrary({
                 ))}
               </select>
             </div>
+            <label className="mx-4 flex min-h-11 shrink-0 cursor-pointer items-center gap-3 border-b text-xs font-medium has-disabled:cursor-default has-disabled:text-muted-foreground">
+              <span className="grid w-10 shrink-0 place-items-center">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  ref={(control) => {
+                    if (control) control.indeterminate = partInGroup;
+                  }}
+                  checked={allInGroup}
+                  disabled={availableKeys.length === 0}
+                  onChange={(e) => toggleKeys(availableKeys, e.target.checked)}
+                />
+              </span>
+              {tx("Select all in collection", "Chọn cả bộ")}
+            </label>
             <ul key={groupId} className="min-h-0 flex-1 divide-y overflow-y-auto px-4">
               {group.items.map((row) => {
                 const key = sampleKey(row);
@@ -146,7 +170,7 @@ export function PolicyLibrary({
                         className="size-4 accent-primary"
                         checked={present || selected.has(key)}
                         disabled={present}
-                        onChange={(e) => toggle(row, e.target.checked)}
+                        onChange={(e) => toggleKeys([key], e.target.checked)}
                       />
                     </label>
                     <button
@@ -222,11 +246,31 @@ export function PolicyLibrary({
             </div>
             <div className={cn(peek !== item && "md:invisible")}>
               {graph.rules.length ? (
-                <PolicyFlow key={itemKey} rules={graph.rules} tx={tx} />
+                <PolicyLibraryFlow
+                  key={itemKey}
+                  rules={graph.rules}
+                  lang={lang}
+                  policyId={item.id}
+                />
               ) : (
                 <p className="text-sm text-muted-foreground">
                   {tx("No rule diagram.", "Chưa có sơ đồ.")}
                 </p>
+              )}
+              {reference && (
+                <a
+                  href={reference.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  <BookOpen className="size-4 shrink-0" aria-hidden />
+                  <span>
+                    K8s Docs: {reference.label[lang]}
+                    <span className="sr-only"> {tx("(opens in a new tab)", "(mở tab mới)")}</span>
+                  </span>
+                  <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+                </a>
               )}
               {item.path === "policies/best-practices/require-labels.yaml" && (
                 <LibrarySamplePods lang={lang} />
@@ -254,66 +298,5 @@ export function PolicyLibrary({
         </footer>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function PolicyFlow({
-  rules,
-  tx,
-}: Readonly<{
-  rules: ReturnType<typeof summarizePolicy>["rules"];
-  tx: (en: string, vi: string) => string;
-}>) {
-  const seen = new Map<string, number>();
-  const keyedRules = rules.map((rule) => {
-    const identity = JSON.stringify(rule);
-    const occurrence = (seen.get(identity) ?? 0) + 1;
-    seen.set(identity, occurrence);
-    return { key: `${identity}:${occurrence}`, rule };
-  });
-  return (
-    <details className="border-y py-2">
-      <summary className="cursor-pointer rounded py-2 text-sm font-medium">
-        {tx("Policy flow", "Luồng policy")}
-      </summary>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {tx("From YAML, not a simulation result.", "Đọc từ YAML, không phải kết quả chạy.")}
-      </p>
-      {keyedRules.map(({ key, rule }, index) => (
-        <div key={key} className="my-3">
-          {rules.length > 1 && (
-            <p className="mb-2 text-xs font-medium">
-              {tx("Rule", "Quy tắc")} {index + 1}
-            </p>
-          )}
-          <ol>
-            {[
-              [tx("Scope", "Phạm vi"), rule.scope],
-              [
-                rule.checkIsExpression ? tx("Expression", "Biểu thức") : tx("Check", "Kiểm tra"),
-                rule.check,
-              ],
-              [tx("Configured action", "Hành động khai báo"), rule.action],
-            ].map(([label, value], i) => (
-              <li key={label}>
-                {i > 0 && <ArrowDown className="ml-2 size-3 text-muted-foreground" aria-hidden />}
-                <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2 rounded bg-muted/50 px-2 py-1.5 text-xs">
-                  <span className="text-muted-foreground">{label}</span>
-                  <span className="break-words">{value || tx("See YAML", "Xem YAML")}</span>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-      ))}
-      {rules.some((rule) => rule.qualifiers) && (
-        <p className="mb-2 text-xs text-muted-foreground">
-          {tx(
-            "Scope is partial. Check filters and exceptions in YAML.",
-            "Phạm vi chỉ là tóm tắt. Xem bộ lọc và ngoại lệ trong YAML.",
-          )}
-        </p>
-      )}
-    </details>
   );
 }
