@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { PodOutcomeExplanation } from "@/components/scene/PodOutcomeExplanation";
 import { Button } from "@/components/ui/button";
 import { OUTCOME_META, STATUS_META, TYPE_LABEL } from "@/components/studio/parts";
 import { inputOccurrenceLabel, makeT, type T } from "@/lib/i18n";
@@ -487,18 +488,25 @@ function Details({
               <OutcomeIcon aria-hidden="true" className="size-3" />
               {labels.outcome[o]}
             </span>
-            <p className="text-xs text-muted-foreground">
-              {t(meta.exp)}
-              {res.mutated && o === "blocked" ? ` ${t("map_mutate_dropped")}` : ""}
-            </p>
+            {res.kind === "Pod" ? (
+              res.mutated && o === "blocked" && (
+                <p className="text-xs text-muted-foreground">{t("map_mutate_dropped")}</p>
+              )
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {t(meta.exp)}
+                {res.mutated && o === "blocked" ? ` ${t("map_mutate_dropped")}` : ""}
+              </p>
+            )}
           </div>
         </div>
         <Button ref={closeRef} variant="ghost" size="icon" aria-label={t("map_close")} onClick={onClose}>
           <X />
         </Button>
       </div>
-      {sorted.length > 0 ? (
-        <div className="min-h-0 flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 overflow-auto">
+        {res.kind === "Pod" && <PodOutcomeExplanation res={res} lang={lang} />}
+        {sorted.length > 0 ? (
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="text-muted-foreground">
@@ -545,10 +553,10 @@ function Details({
               )}
             </tbody>
           </table>
-        </div>
-      ) : (
-        <p className="px-3 py-3 text-xs text-muted-foreground">{t("map_no_policy")}</p>
-      )}
+        ) : (
+          <p className="px-3 py-3 text-xs text-muted-foreground">{t("map_no_policy")}</p>
+        )}
+      </div>
       {res.generated.length > 0 && (
         <p className="border-t px-3 py-2 text-xs text-generate-ink">
           {`${t("map_generated")}: ${res.generated.map((g) => `${g.kind} ${g.name}`).join(", ")}`}
