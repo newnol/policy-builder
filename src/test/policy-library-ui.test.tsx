@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { PolicyLibrary } from "@/components/studio/PolicyLibrary";
 import { libraryGroups } from "@/lib/kyverno/library";
@@ -172,4 +172,16 @@ it("updates the whole preview on mouse entry and keeps it available after leavin
   expect(popup.getByRole("checkbox", { name: "restrict volume types" })).not.toBeChecked();
   expect(popup.getByRole("button", { name: "Add to draft" })).toBeDisabled();
   expect(addExamples).not.toHaveBeenCalled();
+});
+
+it("lets keyboard activation enter a non-final template's preview without tabbing past other rows", async () => {
+  render(<PolicyLibrary lang="en" files={[]} addExamples={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Policy library" }));
+  const popup = within(screen.getByRole("dialog"));
+  const template = popup.getByRole("button", { name: /Block :latest/ });
+  template.focus();
+  expect(template).toHaveFocus();
+  fireEvent.click(template);
+  await waitFor(() => expect(popup.getByRole("heading", { name: /Block :latest/ })).toHaveFocus());
+  expect(popup.getByRole("button", { name: "Add to draft" })).toBeDisabled();
 });

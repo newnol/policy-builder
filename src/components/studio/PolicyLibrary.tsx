@@ -70,8 +70,7 @@ export function PolicyLibrary({
     : tx("Add to draft", "Thêm vào bản nháp");
 
   const moveFocus = (target: typeof detailHeading | typeof previewButton) => {
-    if (window.matchMedia?.("(max-width: 47.999rem)").matches)
-      requestAnimationFrame(() => target.current?.focus());
+    requestAnimationFrame(() => target.current?.focus());
   };
   const close = () => {
     setOpen(false);
@@ -80,10 +79,7 @@ export function PolicyLibrary({
   };
   const resetPreviewScroll = () => {
     if (previewPane.current) previewPane.current.scrollTop = 0;
-    if (previewCode.current) {
-      previewCode.current.scrollTop = 0;
-      previewCode.current.scrollLeft = 0;
-    }
+    if (previewCode.current) previewCode.current.scrollLeft = 0;
   };
   const showPreview = (key: string) => {
     if (key !== itemKey) resetPreviewScroll();
@@ -251,7 +247,7 @@ export function PolicyLibrary({
                 ref={previewCode}
                 tabIndex={0}
                 aria-label={tx("YAML preview", "Xem trước YAML")}
-                className="max-h-72 max-w-full overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-5"
+                className="max-w-full overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-[1.125rem]"
               >
                 <code>{snippet.text}</code>
               </pre>
