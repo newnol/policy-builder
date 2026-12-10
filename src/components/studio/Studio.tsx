@@ -7,7 +7,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { inputOccurrenceLabel, makeT, scoreScopeLabel, type DictKey } from "@/lib/i18n";
 import { evaluateWithEngine } from "@/lib/engines";
 import { filterPolicyDocs, listPolicies } from "@/lib/kyverno/engine";
-import { reviewImport, type ImportedFile, type ReviewItem } from "@/lib/import";
+import { readSelection } from "@/lib/import-selection";
+import { type ReviewItem } from "@/lib/import";
 import {
   addWorkspaceFile,
   applyImportReview,
@@ -95,6 +96,11 @@ const mostSevere = (resources: ResourceResult[]): string | null => {
   return null;
 };
 
+const IMPORT_NOTICES = {
+  empty: { vi: "Không có tệp YAML nào được chọn.", en: "No YAML files were selected." },
+  failed: { vi: "Không đọc được các tệp đã chọn. Workspace không thay đổi.", en: "Could not read this selection. Your workspace was not changed." },
+} as const;
+
 type MobilePane = "editor" | "results";
 
 interface Props {
@@ -168,23 +174,56 @@ export function Studio({ lang, onLang }: Props) {
   const latestFiles = useRef(files);
   latestFiles.current = files;
 
+  const [importNotice, setImportNotice] = useState<"empty" | "failed" | null>(null);
+  const [readingSelection, setReadingSelection] = useState(false);
+  const importOpener = useRef<HTMLButtonElement>(null);
+  const readingCancel = useRef<HTMLButtonElement>(null);
+  const reviewList = useRef<HTMLUListElement>(null);
+  const focusReviewAfterPick = useRef(false);
+  useEffect(() => {
+    if (!readingSelection && focusReviewAfterPick.current) {
+      focusReviewAfterPick.current = false;
+      if (document.activeElement === document.body) reviewList.current?.querySelector("input")?.focus();
+    }
+  }, [readingSelection]);
+  const pendingPick = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingPick.current?.abort(), []);
+  const cancelPick = () => {
+    if (document.activeElement === readingCancel.current) importOpener.current?.focus();
+    pendingPick.current?.abort();
+    pendingPick.current = null;
+    setReadingSelection(false);
+  };
   const onFilesPicked = async (list: FileList | null) => {
     if (!list?.length) return;
-    const picked: ImportedFile[] = await Promise.all(
-      Array.from(list)
-        .filter((f) => /\.ya?ml$/i.test(f.name))
-        .map(async (f) => ({
-          path: (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name,
-          content: await f.text(),
-        })),
-    );
-    if (!picked.length) return;
-    importContents.current = new Map(picked.map((p) => [p.path, p.content]));
-    const items = reviewImport(picked);
-    showMobilePane("editor");
-    setReview(items);
-    setReviewChecked(new Set(items.map((i) => i.path)));
-    setReplaceDefaults(true);
+    pendingPick.current?.abort();
+    const pick = new AbortController();
+    pendingPick.current = pick;
+    setImportNotice(null);
+    setReadingSelection(true);
+    try {
+      const { contents, items } = await readSelection(Array.from(list), pick.signal);
+      if (pick.signal.aborted) return;
+      if (!items.length) {
+        if (document.activeElement === readingCancel.current) importOpener.current?.focus();
+        setImportNotice("empty");
+        return;
+      }
+      importContents.current = new Map(contents);
+      focusReviewAfterPick.current = document.activeElement === readingCancel.current;
+      setMobilePane("editor");
+      setReview(items);
+      setReviewChecked(new Set(items.map(i => i.path)));
+      setReplaceDefaults(true);
+    } catch {
+      if (!pick.signal.aborted && document.activeElement === readingCancel.current) importOpener.current?.focus();
+      if (!pick.signal.aborted) setImportNotice("failed");
+    } finally {
+      if (pendingPick.current === pick) {
+        pendingPick.current = null;
+        setReadingSelection(false);
+      }
+    }
   };
 
   const confirmReview = (runNow: boolean) => {
@@ -197,6 +236,7 @@ export function Studio({ lang, onLang }: Props) {
       additions.push({ path: item.path, role: item.role, content });
     }
     if (!additions.length) {
+      cancelPick();
       setReview(null);
       return;
     }
@@ -217,6 +257,7 @@ export function Studio({ lang, onLang }: Props) {
     const firstAddition = additions[0];
     if (firstAddition) setTab(firstAddition.role);
     setExplorerOpen(true);
+    cancelPick();
     setReview(null);
     if (runNow) saveExplicitly(nextFiles);
   };
@@ -243,6 +284,8 @@ export function Studio({ lang, onLang }: Props) {
       return;
     }
     clearTemplateNotice();
+    cancelPick();
+    setReview(null);
     const nextDisabled = new Set(out.data.disabledPolicies);
     const nextFiles = out.data.files?.length ? out.data.files : createDefaultWorkspace(out.data.drafts);
     const firstPath = (role: Source) => nextFiles.find((entry) => entry.role === role)?.path ?? DEFAULT_PATHS[role];
@@ -386,6 +429,7 @@ export function Studio({ lang, onLang }: Props) {
     setActivePaths({ ...DEFAULT_PATHS });
     setDisabledPolicies(empty);
     setExplorerOpen(true);
+    cancelPick();
     setReview(null);
     setTab("policy");
     applyFiles(next, empty);
@@ -615,7 +659,7 @@ export function Studio({ lang, onLang }: Props) {
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="sm" variant="outline" className="h-8 gap-1.5" data-testid="workspace-menu">
+              <Button size="sm" variant="outline" className="h-8 gap-1.5" ref={importOpener} data-testid="workspace-menu">
                 <FolderOpen className="size-3.5" />
                 {t("wsMenu")}
                 <ChevronDown className="size-3 opacity-70" />
@@ -730,6 +774,19 @@ export function Studio({ lang, onLang }: Props) {
         </nav>
       </header>
 
+      <div className="mx-auto w-full max-w-[1900px]">
+        {readingSelection && (
+          <div className="flex items-center gap-2 border-b px-4 py-1.5">
+            <span role="status" className="text-xs">{lang === "vi" ? "Đang đọc YAML trên máy…" : "Reading YAML locally…"}</span>
+            <Button size="sm" variant="ghost" ref={readingCancel} onClick={cancelPick}>{t("importCancel")}</Button>
+          </div>
+        )}
+        {importNotice && (
+          <p role="status" data-testid="import-notice" className="border-b px-4 py-2 text-xs">
+            {IMPORT_NOTICES[importNotice][lang]}
+          </p>
+        )}
+      </div>
       <main
         ref={mainRef}
         style={{ "--editor-width": editorOpen ? `${editorWidth}%` : "3rem" } as React.CSSProperties}
@@ -969,7 +1026,7 @@ export function Studio({ lang, onLang }: Props) {
               {review && (
                 <div className="border-b bg-accent p-3" data-testid="import-review">
                   <p className="text-[13px] font-semibold text-accent-foreground">{t("reviewTitle")}</p>
-                  <ul className="mt-1.5 max-h-48 space-y-1 overflow-auto">
+                  <ul ref={reviewList} className="mt-1.5 max-h-48 space-y-1 overflow-auto">
                     {review.map((item) => (
                       <li key={item.path} className="flex flex-wrap items-center gap-2 text-xs">
                         <label className="inline-flex min-w-0 items-center gap-1">
@@ -1023,7 +1080,7 @@ export function Studio({ lang, onLang }: Props) {
                     <Button size="sm" variant="outline" className="h-8" onClick={() => confirmReview(false)}>
                       {t("importAddDraft")}
                     </Button>
-                    <Button size="sm" variant="ghost" className="h-8" onClick={() => setReview(null)}>
+                    <Button size="sm" variant="ghost" className="h-8" onClick={() => { cancelPick(); setReview(null); }}>
                       {t("importCancel")}
                     </Button>
                   </div>
