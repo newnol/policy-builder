@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import type { Action, L, Lang, Outcome, ResourceResult, RuleResult } from "@/lib/kyverno/types";
 
 const summary: Record<Outcome, L> = {
@@ -25,9 +27,14 @@ function evidenceFor({ outcome, results }: ResourceResult): RuleResult | undefin
 }
 
 /** Explain only the already-computed result supplied to the visible Details panel. */
-export function PodOutcomeExplanation({ res, lang }: Readonly<{ res: ResourceResult; lang: Lang }>) {
+export function PodOutcomeExplanation({ res, lang, onRevealSource }: Readonly<{
+  res: ResourceResult;
+  lang: Lang;
+  onRevealSource?: ((rule: RuleResult) => boolean) | undefined;
+}>) {
   const vi = lang === "vi";
   const evidence = evidenceFor(res);
+  const [failedEvidence, setFailedEvidence] = useState<RuleResult>();
   // Reuse only the message from this resource's rule table, never changes/YAML/input values.
   const reason = evidence?.message[lang].trim();
   return (
@@ -44,6 +51,18 @@ export function PodOutcomeExplanation({ res, lang }: Readonly<{ res: ResourceRes
             <span>{vi ? " (không có lý do chi tiết)" : " (no detailed reason)"}</span>
           )}
         </p>
+      )}
+      {evidence && onRevealSource && (
+        <div>
+          <Button type="button" variant="link" size="sm" className="mt-1 h-auto px-0 py-1 text-xs" onClick={() => {
+            if (!onRevealSource(evidence)) setFailedEvidence(evidence);
+          }}>
+            {vi ? "Xem dòng YAML" : "View YAML"}
+          </Button>
+          <output className="block text-muted-foreground">
+            {failedEvidence === evidence && (vi ? "Không xác định được dòng YAML từ lần chạy này." : "Exact YAML line unavailable for this run.")}
+          </output>
+        </div>
       )}
       {res.unevaluated > 0 && (
         <p className="mt-1 text-unknown-ink">
