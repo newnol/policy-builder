@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, ChevronRight, ExternalLink, Plus } from "lucide-react";
 import {
   Dialog,
@@ -8,14 +8,16 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { libraryGroups, policyTail, summarizePolicy } from "@/lib/kyverno/library";
+import { libraryGroups, summarizePolicy } from "@/lib/kyverno/library";
 import type { Lang } from "@/lib/kyverno/types";
 import type { WorkspaceEntry } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
 import { LibrarySamplePods } from "./LibrarySamplePods";
 import { PolicyLibraryFlow } from "./PolicyLibraryFlow";
 import { policyReference } from "@/lib/kyverno/library-references";
+import { policyPreview } from "@/lib/kyverno/library-preview";
 
+const sectionName = { validations: "spec.validations", rules: "spec.rules", source: "YAML" };
 type Sample = (typeof libraryGroups)[number]["items"][number];
 const sampleKey = (sample: Sample) => sample.path ?? sample.id;
 const allSamples = new Map(
@@ -34,18 +36,18 @@ export function PolicyLibrary({
   const tx = (en: string, vi: string) => (lang === "vi" ? vi : en);
   const [open, setOpen] = useState(false);
   const [groupId, setGroupId] = useState("starter");
-  const [chosen, setChosen] = useState("");
-  const [peekKey, setPeekKey] = useState("");
+  const [previewKey, setPreviewKey] = useState("");
   const [detail, setDetail] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const previewId = useId();
   const previewPane = useRef<HTMLElement>(null);
+  const previewCode = useRef<HTMLPreElement>(null);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const previewButton = useRef<HTMLButtonElement>(null);
   const group = libraryGroups.find((g) => g.id === groupId) ?? libraryGroups[0]!;
-  const item = group.items.find((i) => sampleKey(i) === chosen) ?? group.items[0]!;
+  const item = group.items.find((i) => sampleKey(i) === previewKey) ?? group.items[0]!;
   const itemKey = sampleKey(item);
-  const peek = allSamples.get(peekKey) ?? item;
-  const snippet = useMemo(() => policyTail(peek.yaml), [peek.yaml]);
+  const snippet = useMemo(() => policyPreview(item.yaml), [item.yaml]);
   const graph = useMemo(() => summarizePolicy(item.yaml), [item.yaml]);
   const existing = useMemo(
     () => new Set(files.filter((f) => f.role === "policy").map((f) => f.content.trim())),
@@ -74,14 +76,23 @@ export function PolicyLibrary({
   const close = () => {
     setOpen(false);
     setSelected(new Set());
-    setPeekKey("");
     setDetail(false);
   };
-  const selectGroup = (id: string) => {
+  const resetPreviewScroll = () => {
     if (previewPane.current) previewPane.current.scrollTop = 0;
+    if (previewCode.current) {
+      previewCode.current.scrollTop = 0;
+      previewCode.current.scrollLeft = 0;
+    }
+  };
+  const showPreview = (key: string) => {
+    if (key !== itemKey) resetPreviewScroll();
+    setPreviewKey(key);
+  };
+  const selectGroup = (id: string) => {
+    resetPreviewScroll();
     setGroupId(id);
-    setChosen("");
-    setPeekKey("");
+    setPreviewKey("");
     setDetail(false);
   };
   const toggleKeys = (keys: readonly string[], checked: boolean) => {
@@ -162,7 +173,13 @@ export function PolicyLibrary({
                 const active = key === itemKey;
                 const present = existing.has(row.yaml.trim());
                 return (
-                  <li key={key} className="flex min-w-0 items-stretch gap-1">
+                  <li
+                    key={key}
+                    className="flex min-w-0 items-stretch gap-1"
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === "mouse") showPreview(key);
+                    }}
+                  >
                     <label className="grid min-h-11 w-10 shrink-0 cursor-pointer place-items-center rounded hover:bg-muted has-disabled:cursor-default">
                       <input
                         type="checkbox"
@@ -177,16 +194,10 @@ export function PolicyLibrary({
                       ref={active ? previewButton : undefined}
                       type="button"
                       aria-current={active ? "true" : undefined}
-                      onPointerEnter={(e) => {
-                        if (e.pointerType === "mouse") setPeekKey(key);
-                      }}
-                      onPointerLeave={() => setPeekKey("")}
-                      onFocus={() => setPeekKey(key)}
-                      onBlur={() => setPeekKey("")}
+                      aria-controls={previewId}
+                      onFocus={() => showPreview(key)}
                       onClick={() => {
-                        if (previewPane.current) previewPane.current.scrollTop = 0;
-                        setChosen(key);
-                        setPeekKey("");
+                        showPreview(key);
                         setDetail(true);
                         moveFocus(detailHeading);
                       }}
@@ -210,6 +221,7 @@ export function PolicyLibrary({
           </section>
 
           <section
+            id={previewId}
             ref={previewPane}
             aria-label={tx("Policy preview", "Xem trước policy")}
             className={cn(
@@ -233,18 +245,18 @@ export function PolicyLibrary({
             </h3>
             <div className="my-4">
               <p className="mb-1 truncate text-xs text-muted-foreground">
-                {tx("Last two lines", "Hai dòng cuối")}
-                {peek !== item && " · " + peek.title[lang]}
+                {sectionName[snippet.kind]}
               </p>
               <pre
+                ref={previewCode}
                 tabIndex={0}
                 aria-label={tx("YAML preview", "Xem trước YAML")}
-                className="max-w-full overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs"
+                className="max-h-72 max-w-full overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-5"
               >
-                {snippet.join("\n")}
+                <code>{snippet.text}</code>
               </pre>
             </div>
-            <div className={cn(peek !== item && "md:invisible")}>
+            <div>
               {graph.rules.length ? (
                 <PolicyLibraryFlow
                   key={itemKey}

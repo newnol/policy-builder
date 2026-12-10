@@ -11,9 +11,8 @@ it("keeps preview independent and adds selected templates across collections in 
   const first = popup.getByRole("checkbox", { name: /Block :latest/ });
   const preview = popup.getByRole("button", { name: /Block :latest/ });
   fireEvent.focus(preview);
-  expect(popup.getByRole("heading", { name: /restrict capabilities/ })).toBeInTheDocument();
-  expect(popup.getByText(/Last two lines · Block :latest/)).toBeInTheDocument();
-  fireEvent.click(preview);
+  expect(popup.getByText("spec.rules")).toBeInTheDocument();
+  expect(popup.getByLabelText("YAML preview").textContent).toContain("  rules:");
   expect(popup.getByRole("heading", { name: /Block :latest/ })).toBeInTheDocument();
   expect(first).not.toBeChecked();
   fireEvent.click(first);
@@ -147,4 +146,30 @@ it("shows a resource icon and one topic-specific Kubernetes link for the opened 
   );
   expect(popup.getByText("Flow details").closest("details")).not.toHaveAttribute("open");
   expect(popup.getByRole("button", { name: "Add to draft" })).toBeDisabled();
+});
+
+it("updates the whole preview on mouse entry and keeps it available after leaving the row", () => {
+  const addExamples = vi.fn();
+  render(<PolicyLibrary lang="en" files={[]} addExamples={addExamples} />);
+  fireEvent.click(screen.getByRole("button", { name: "Policy library" }));
+  const popup = within(screen.getByRole("dialog"));
+  fireEvent.change(popup.getByRole("combobox"), { target: { value: "pss-restricted" } });
+  const row = popup.getByRole("button", { name: "restrict volume types" });
+  const before = popup.getByRole("link", { name: /K8s Docs/ }).getAttribute("href");
+  const pointer = Object.assign(new MouseEvent("pointerover", { bubbles: true }), {
+    pointerType: "mouse",
+  });
+  fireEvent(row, pointer);
+  expect(popup.getByRole("heading", { name: "restrict volume types" })).toBeInTheDocument();
+  expect(popup.getByText("spec.validations")).toBeInTheDocument();
+  expect(popup.getByLabelText("YAML preview").textContent).toMatch(/^ {2}validations:\n/);
+  expect(popup.getByLabelText("YAML preview").textContent).toContain("message:");
+  expect(popup.getByLabelText("YAML preview").textContent).toContain("expression:");
+  expect(popup.getByRole("list", { name: "Scope, rule, action" })).toHaveTextContent("Storage");
+  expect(popup.getByRole("link", { name: /K8s Docs/ })).not.toHaveAttribute("href", before);
+  fireEvent.pointerOut(row, { relatedTarget: popup.getByRole("link", { name: /K8s Docs/ }) });
+  expect(popup.getByRole("heading", { name: "restrict volume types" })).toBeInTheDocument();
+  expect(popup.getByRole("checkbox", { name: "restrict volume types" })).not.toBeChecked();
+  expect(popup.getByRole("button", { name: "Add to draft" })).toBeDisabled();
+  expect(addExamples).not.toHaveBeenCalled();
 });
