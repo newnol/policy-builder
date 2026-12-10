@@ -258,7 +258,7 @@ export function PolicyLibrary({
                 ref={previewCode}
                 tabIndex={0}
                 aria-label={tx("YAML preview", "Xem trước YAML")}
-                className="max-w-full overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-[1.125rem]"
+                className="max-w-full overflow-x-auto rounded-md bg-[var(--code-surface)] px-3 py-2 font-mono text-xs leading-[1.125rem]"
               >
                 <code className="policy-code">
                   {highlighted.map(({ offset, text, syntax }) => (

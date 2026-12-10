@@ -14,7 +14,7 @@
  * and six status colors that mean the same thing everywhere (panels and the SVG map):
  * allow = compliant, audit = reported, warn = warned, block = rejected, unknown = not evaluated,
  * idle = out of scope, plus mutate, generate and verify.
- * All colors are oklch. To add a color: define it in :root, register it in @theme inline.
+ * Shared tokens pair light and dark values. Add theme anchors in :root and register utility tokens in @theme inline.
  */
 
 @theme {
@@ -75,57 +75,130 @@
   --color-modal-scrim: var(--modal-scrim);
 }
 
+/* System uses the OS color scheme live. Explicit presets override it locally. */
 :root {
+  color-scheme: light dark;
+  --night-canvas: #101321;
+  --night-panel: #191e31;
+  --night-code: #151928;
+  --night-inset: #20263b;
+  --night-selected: #2a324b;
+  --night-border: #38405b;
+  --night-line: #485473;
+  --night-control: #687da2;
+  --night-text: #dfe7ff;
+  --night-muted: #a8b5d6;
+  --night-primary: #91b3ff;
+  --night-selection: #33415e;
+  --night-key: #8db7ff;
+  --night-variable: #7ce4ec;
+  --night-string: #b0e279;
+  --night-literal: #ff9bcf;
+  --night-call: #c9a2ff;
+  --night-operator: #ffba72;
   --radius: 0.5rem;
-  --background: oklch(0.96920 0.00343 247.86);
-  --foreground: oklch(0.31718 0.02930 254.66);
-  --card: oklch(0.98761 0.00170 247.84);
-  --card-foreground: oklch(0.31718 0.02930 254.66);
-  --popover: oklch(0.98761 0.00170 247.84);
-  --popover-foreground: oklch(0.31718 0.02930 254.66);
-  --primary: oklch(0.46043 0.07795 249.86);
-  --primary-foreground: oklch(1.00000 0.00000 0.00);
-  --secondary: oklch(0.95596 0.00589 239.82);
-  --secondary-foreground: oklch(0.31718 0.02930 254.66);
-  --muted: oklch(0.95596 0.00589 239.82);
-  --muted-foreground: oklch(0.48644 0.03307 251.72);
-  --accent: oklch(0.93937 0.01381 247.97);
-  --accent-foreground: oklch(0.41017 0.05877 248.61);
-  --destructive: oklch(0.48609 0.09099 13.48);
-  --destructive-foreground: oklch(1.00000 0.00000 0.00);
-  --border: oklch(0.91224 0.01114 243.66);
-  --input: oklch(0.59291 0.02587 246.26);
-  --ring: oklch(0.46043 0.07795 249.86);
-  --allow: oklch(0.50890 0.05639 160.61);
-  --audit: oklch(0.52487 0.08999 77.49);
-  --audit-ink: oklch(0.47259 0.08235 77.63);
-  --allow-ink: oklch(0.46368 0.06085 165.74);
-  --block-ink: oklch(0.48609 0.09099 13.48);
-  --warn-ink: oklch(0.47752 0.08853 50.96);
-  --unknown-ink: oklch(0.49311 0.03162 250.15);
-  --mutate-ink: oklch(0.46227 0.06310 241.83);
-  --generate-ink: oklch(0.47372 0.07455 304.10);
-  --block: oklch(0.48609 0.09099 13.48);
-  --mutate: oklch(0.50937 0.05819 248.19);
-  --generate: oklch(0.52169 0.07516 305.84);
-  --verify: oklch(0.50003 0.05586 200.41);
-  --scene: oklch(0.95596 0.00589 239.82);
-  --warn: oklch(0.53378 0.09645 50.33);
-  --unknown: oklch(0.54508 0.02640 246.32);
-  --idle: oklch(0.60681 0.02381 246.05);
-  --map-pass: oklch(0.98761 0.00170 247.84);
-  --map-audit: oklch(0.95380 0.02003 84.59);
-  --map-deny: oklch(0.94926 0.01217 4.75);
-  --map-warn: oklch(0.94567 0.01946 55.15);
-  --map-unknown: oklch(0.95596 0.00589 239.82);
-  --map-unmatched: oklch(0.94345 0.00762 241.67);
-  --map-line: oklch(0.87113 0.01653 245.11);
-  --modal-scrim: oklch(0.25 0.02 250 / 0.54);
-  --syntax-key: #355c85;
-  --syntax-string: #326452;
-  --syntax-literal: #8b4b67;
-  --syntax-call: #674d86;
-  --syntax-operator: #875224;
+  --background: light-dark(oklch(0.96920 0.00343 247.86), var(--night-canvas));
+  --foreground: light-dark(oklch(0.31718 0.02930 254.66), var(--night-text));
+  --card: light-dark(oklch(0.98761 0.00170 247.84), var(--night-panel));
+  --card-foreground: light-dark(oklch(0.31718 0.02930 254.66), var(--night-text));
+  --popover: light-dark(oklch(0.98761 0.00170 247.84), var(--night-panel));
+  --popover-foreground: light-dark(oklch(0.31718 0.02930 254.66), var(--night-text));
+  --primary: light-dark(oklch(0.46043 0.07795 249.86), var(--night-primary));
+  --primary-foreground: light-dark(oklch(1.00000 0.00000 0.00), #10141a);
+  --secondary: light-dark(oklch(0.95596 0.00589 239.82), var(--night-inset));
+  --secondary-foreground: light-dark(oklch(0.31718 0.02930 254.66), var(--night-text));
+  --muted: light-dark(oklch(0.95596 0.00589 239.82), var(--night-inset));
+  --muted-foreground: light-dark(oklch(0.48644 0.03307 251.72), var(--night-muted));
+  --accent: light-dark(oklch(0.93937 0.01381 247.97), var(--night-selected));
+  --accent-foreground: light-dark(oklch(0.41017 0.05877 248.61), var(--night-text));
+  --destructive: light-dark(oklch(0.48609 0.09099 13.48), #ff98aa);
+  --destructive-foreground: light-dark(oklch(1.00000 0.00000 0.00), #1b1016);
+  --border: light-dark(oklch(0.91224 0.01114 243.66), var(--night-border));
+  --input: light-dark(oklch(0.59291 0.02587 246.26), var(--night-control));
+  --ring: light-dark(oklch(0.46043 0.07795 249.86), var(--night-primary));
+  --allow: light-dark(oklch(0.50890 0.05639 160.61), #82deb1);
+  --audit: light-dark(oklch(0.52487 0.08999 77.49), #ffcf70);
+  --audit-ink: light-dark(oklch(0.47259 0.08235 77.63), #ffcf70);
+  --allow-ink: light-dark(oklch(0.46368 0.06085 165.74), #82deb1);
+  --block-ink: light-dark(oklch(0.48609 0.09099 13.48), #ff98aa);
+  --warn-ink: light-dark(oklch(0.47752 0.08853 50.96), #ffad7d);
+  --unknown-ink: light-dark(oklch(0.49311 0.03162 250.15), #b7c2d2);
+  --mutate-ink: light-dark(oklch(0.46227 0.06310 241.83), #8ecbff);
+  --generate-ink: light-dark(oklch(0.47372 0.07455 304.10), #d5aeff);
+  --block: light-dark(oklch(0.48609 0.09099 13.48), #ff98aa);
+  --mutate: light-dark(oklch(0.50937 0.05819 248.19), #8ecbff);
+  --generate: light-dark(oklch(0.52169 0.07516 305.84), #d5aeff);
+  --verify: light-dark(oklch(0.50003 0.05586 200.41), #74dadd);
+  --scene: light-dark(oklch(0.95596 0.00589 239.82), var(--night-inset));
+  --warn: light-dark(oklch(0.53378 0.09645 50.33), #ffad7d);
+  --unknown: light-dark(oklch(0.54508 0.02640 246.32), #b7c2d2);
+  --idle: light-dark(oklch(0.60681 0.02381 246.05), #a1abbc);
+  --map-pass: light-dark(oklch(0.98761 0.00170 247.84), var(--night-panel));
+  --map-audit: light-dark(oklch(0.95380 0.02003 84.59), #3a3221);
+  --map-deny: light-dark(oklch(0.94926 0.01217 4.75), #38212b);
+  --map-warn: light-dark(oklch(0.94567 0.01946 55.15), #402d23);
+  --map-unknown: light-dark(oklch(0.95596 0.00589 239.82), var(--night-inset));
+  --map-unmatched: light-dark(oklch(0.94345 0.00762 241.67), var(--night-inset));
+  --map-line: light-dark(oklch(0.87113 0.01653 245.11), var(--night-line));
+  --modal-scrim: light-dark(oklch(0.25 0.02 250 / 0.54), rgb(0 0 0 / 72%));
+  --syntax-key: light-dark(#194e9e, var(--night-key));
+  --syntax-string: light-dark(#176328, var(--night-string));
+  --syntax-literal: light-dark(#a12151, var(--night-literal));
+  --syntax-call: light-dark(#6c32aa, var(--night-call));
+  --syntax-operator: light-dark(#924009, var(--night-operator));
+  --syntax-variable: light-dark(#005e69, var(--night-variable));
+  --code-surface: light-dark(#fcfcfd, var(--night-code));
+  --code-selection: light-dark(#c9def8, var(--night-selection));
+}
+
+:root[data-theme="slate"] {
+  color-scheme: light;
+}
+
+:root:is([data-theme="midnight"], [data-theme="graphite"], [data-theme="high-contrast"]) {
+  color-scheme: dark;
+}
+
+:root[data-theme="graphite"] {
+  --night-canvas: #181a1f;
+  --night-panel: #23262d;
+  --night-code: #202329;
+  --night-inset: #2b2f36;
+  --night-selected: #353b44;
+  --night-border: #454b55;
+  --night-line: #535d69;
+  --night-control: #8290a1;
+  --night-text: #e9edf1;
+  --night-muted: #bdc4ce;
+  --night-primary: #8bc7ff;
+  --night-selection: #3a454f;
+  --night-key: #8fc6ff;
+  --night-variable: #78dfd5;
+  --night-string: #b5df8b;
+  --night-literal: #ffac80;
+  --night-call: #e4a8ff;
+  --night-operator: #ffe183;
+}
+
+:root[data-theme="high-contrast"] {
+  --night-canvas: #07090c;
+  --night-panel: #101319;
+  --night-code: #080b0f;
+  --night-inset: #191e24;
+  --night-selected: #253143;
+  --night-border: #8294aa;
+  --night-line: #8798aa;
+  --night-control: #aab9c8;
+  --night-text: #ffffff;
+  --night-muted: #d4dbe2;
+  --night-primary: #a8d8ff;
+  --night-selection: #233448;
+  --night-key: #a3d4ff;
+  --night-variable: #67ffdf;
+  --night-string: #bdff8d;
+  --night-literal: #ffafdc;
+  --night-call: #e2b9ff;
+  --night-operator: #ffe580;
 }
 
 @layer base {
@@ -172,4 +245,8 @@
 .policy-code [data-syntax="operator"] {
   color: var(--syntax-operator);
   font-weight: 600;
+}
+
+.policy-code [data-syntax="variable"] {
+  color: var(--syntax-variable);
 }

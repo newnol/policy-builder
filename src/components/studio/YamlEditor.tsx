@@ -18,7 +18,7 @@ const theme = EditorView.theme({
   "&": {
     height: "100%",
     fontSize: "12.5px",
-    backgroundColor: "var(--card)",
+    backgroundColor: "var(--code-surface)",
     color: "var(--foreground)",
   },
   "&.cm-focused": { outline: "none" },
@@ -33,6 +33,11 @@ const theme = EditorView.theme({
     border: "none",
   },
   ".cm-activeLine": { backgroundColor: "color-mix(in oklab, var(--accent) 55%, transparent)" },
+  ".cm-content": { caretColor: "var(--ring)" },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ring)" },
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
+    backgroundColor: "var(--code-selection)",
+  },
   ".cm-activeLineGutter": { backgroundColor: "var(--accent)" },
 });
 
@@ -127,6 +132,7 @@ export default function YamlEditor({
 
   return (
     <CodeMirror
+      theme="none"
       onCreateEditor={setView}
       value={value}
       onChange={onChange}

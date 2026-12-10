@@ -18,6 +18,7 @@ it("distinguishes YAML keys and CEL calls, strings, values, and operators", () =
     parts.filter((part) => part.syntax === syntax).map((part) => part.text);
   expect(parts.map((part) => part.text).join("")).toBe(source);
   expect(colored("key")).toEqual(["validations", "expression", "message", "threshold"]);
+  expect(colored("variable")).toEqual(["variables", "podSpec", "object", "metadata", "labels"]);
   expect(colored("call")).toEqual(["has"]);
   expect(colored("operator")).toEqual(["|-", "!", "||", "in", "==", ">-"]);
   expect(colored("string")).toEqual(["'team'", "        has() and || are prose here\r\n"]);

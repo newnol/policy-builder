@@ -125,6 +125,26 @@ try {
     await sleep(500);
   }
   assert.ok(ready, "Simulator and editor did not render");
+  // A default editor extension can mask the theme background even when the themed ink updates.
+  const editorSurface = () => evaluate(`getComputedStyle(document.querySelector(".cm-editor")).backgroundColor`);
+  await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  const originalEditorSurface = await editorSurface();
+  await evaluate(`localStorage.setItem("policy-builder.appearance", "midnight")`);
+  await reloadAndWait();
+  assert.equal(await evaluate(`document.documentElement.dataset.theme`), "midnight", "Saved theme did not restore on reload");
+  assert.notEqual(await editorSurface(), originalEditorSurface, "Dark theme changed the ink but left the editor light");
+  assert.ok(await evaluate(`(() => {
+    const editor = document.querySelector(".cm-editor");
+    const probe = document.createElement("span");
+    probe.style.backgroundColor = "var(--code-surface)";
+    editor.append(probe);
+    const expected = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return getComputedStyle(editor).backgroundColor === expected;
+  })()`), "Editor did not use the dark code surface token");
+  await evaluate(`localStorage.removeItem("policy-builder.appearance")`);
+  await reloadAndWait();
+  assert.equal(await editorSurface(), originalEditorSurface, "System theme did not restore the original editor surface");
   let fitted = false;
   for (let i = 0; i < 20; i++) {
     fitted = await evaluate('!!document.querySelector("[data-map-fitted]")');
