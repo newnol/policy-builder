@@ -1,0 +1,1 @@
+import {defineConfig} from 'vite'; import path from 'node:path'; export default defineConfig({resolve:{alias:{'@':path.resolve('src')}},publicDir:false,esbuild:{jsx:'automatic'},build:{outDir:'.bench-dist',rollupOptions:{input:'docs/benchmarks/map/index.html'}}});
