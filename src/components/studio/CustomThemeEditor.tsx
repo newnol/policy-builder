@@ -97,12 +97,12 @@ export function CustomThemeEditor({ lang, initial, save, close, restoreFocus }: 
           ))}
         </div>
         {invalid.length > 0 && (
-          <p id={errorId} role="status" className="text-xs text-block-ink">
+          <output id={errorId} className="block text-xs text-block-ink">
             {vi
               ? "Chọn màu sáng hơn để đọc được trên nền tối: "
               : "Choose a lighter color for readable contrast: "}
             {invalid.map((role) => labels[role][lang]).join(", ")}.
-          </p>
+          </output>
         )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button
