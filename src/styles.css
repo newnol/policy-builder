@@ -78,6 +78,24 @@
 /* System uses the OS color scheme live. Explicit presets override it locally. */
 :root {
   color-scheme: light dark;
+  --night-canvas: #101321;
+  --night-panel: #191e31;
+  --night-code: #151928;
+  --night-inset: #20263b;
+  --night-selected: #2a324b;
+  --night-border: #38405b;
+  --night-line: #485473;
+  --night-control: #687da2;
+  --night-text: #dfe7ff;
+  --night-muted: #a8b5d6;
+  --night-primary: #91b3ff;
+  --night-selection: #33415e;
+  --night-key: #8db7ff;
+  --night-variable: #7ce4ec;
+  --night-string: #b0e279;
+  --night-literal: #ff9bcf;
+  --night-call: #c9a2ff;
+  --night-operator: #ffba72;
   --radius: 0.5rem;
   --background: light-dark(oklch(0.96920 0.00343 247.86), var(--night-canvas));
   --foreground: light-dark(oklch(0.31718 0.02930 254.66), var(--night-text));
@@ -139,27 +157,6 @@
 
 :root:is([data-theme="midnight"], [data-theme="graphite"], [data-theme="high-contrast"]) {
   color-scheme: dark;
-}
-
-:root {
-  --night-canvas: #101321;
-  --night-panel: #191e31;
-  --night-code: #151928;
-  --night-inset: #20263b;
-  --night-selected: #2a324b;
-  --night-border: #38405b;
-  --night-line: #485473;
-  --night-control: #687da2;
-  --night-text: #dfe7ff;
-  --night-muted: #a8b5d6;
-  --night-primary: #91b3ff;
-  --night-selection: #33415e;
-  --night-key: #8db7ff;
-  --night-variable: #7ce4ec;
-  --night-string: #b0e279;
-  --night-literal: #ff9bcf;
-  --night-call: #c9a2ff;
-  --night-operator: #ffba72;
 }
 
 :root[data-theme="graphite"] {

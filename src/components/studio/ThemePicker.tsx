@@ -25,7 +25,7 @@ const names = {
   "high-contrast": { vi: "Tối · tương phản cao", en: "Dark · High Contrast" },
 } satisfies Record<StudioTheme, Record<Lang, string>>;
 
-export function ThemePicker({ lang }: { lang: Lang }) {
+export function ThemePicker({ lang }: { readonly lang: Lang }) {
   const [theme, setTheme] = useState<StudioTheme>("system");
   const title = lang === "vi" ? "Giao diện" : "Appearance";
 
