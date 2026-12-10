@@ -27,6 +27,7 @@ import type { TemplatePack } from "@/lib/kyverno/samples";
 import type { Lang } from "@/lib/kyverno/types";
 import type { WorkspaceEntry } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
+import { LibrarySamplePods } from "./LibrarySamplePods";
 
 const groupIcons = [BookOpen, Layers3, Boxes, Braces];
 export function PolicyLibrary({
@@ -292,6 +293,9 @@ export function PolicyLibrary({
               {tx("Simulation support varies by rule.", "Trình mô phỏng không hỗ trợ mọi quy tắc.")}
             </p>
 
+            {item.path === "policies/best-practices/require-labels.yaml" && (
+              <LibrarySamplePods lang={lang} />
+            )}
             <Button size="sm" disabled={present} onClick={() => stage(() => addExample(item))}>
               {present ? <Check /> : <Plus />}
               {present
