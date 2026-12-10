@@ -275,6 +275,22 @@ describe("ClusterMap aggregate mode", () => {
     return resource("Pod", `p-${i}`, namespace, "passed", []);
   });
 
+  it("keeps only the selected matching pod reachable, opens its evidence and returns focus", () => {
+    const picked = LARGE[200]!;
+    const data = [...LARGE.slice(0, -1), { ...picked, outcome: "blocked" as const, results: [rule("gate", "check", "Enforce", "fail")] }];
+    const props: ClusterMapProps = { resources: data, selectedId: picked.id, onSelect: vi.fn(), revision: 1,
+      groupBy: "namespace", focusRequest: 0, fitRequest: 0, onGroupSelect: vi.fn(), labels: LABELS, lang: "en" };
+    const view = render(<ClusterMap {...props} />);
+    const selected = screen.getByRole("button", { name: /Pod p-200.*Blocked/ });
+    expect(screen.getAllByRole("button", { name: /^Pod / })).toEqual([selected]);
+    fireEvent.keyDown(selected, { key: "Enter" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(selected).toHaveFocus();
+    view.rerender(<ClusterMap {...props} policy="unrelated" />);
+    expect(screen.queryAllByRole("button", { name: /^Pod / })).toHaveLength(0);
+  });
+
   it("replaces pod tiles with one button per namespace group", () => {
     const onGroupSelect = vi.fn();
     renderMap({ resources: LARGE, onGroupSelect });
@@ -284,6 +300,32 @@ describe("ClusterMap aggregate mode", () => {
     fireEvent.click(screen.getByRole("button", { name: /^alpha:/ }));
 
     expect(onGroupSelect).toHaveBeenCalledWith("alpha");
+  });
+});
+
+describe("ClusterMap policy links", () => {
+  it("opts in for the active policy and clears when the policy changes", () => {
+    const { container, rerender } = renderMap({ policy: "no-latest" });
+    const label = DICT.map_show_links.en;
+    const toggle = screen.getByRole("button", { name: label, pressed: false });
+    expect(container.querySelector("[data-policy-links]")).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: label, pressed: true })).toBe(toggle);
+    const links = container.querySelector("[data-policy-links]")!;
+    expect(links.querySelectorAll("line")).toHaveLength(2);
+    expect(links).toHaveAttribute("aria-hidden", "true");
+    expect(links.querySelector("[role], [tabindex]")).toBeNull();
+    rerender(<Harness policy="require-team" />);
+    expect(container.querySelector("[data-policy-links]")).toBeNull();
+    expect(screen.getByRole("button", { name: label, pressed: false })).toBeInTheDocument();
+  });
+
+  it.each([[24, true], [25, false], [201, false]] as const)("bounds overlay availability for %i matches", (n, available) => {
+    const resources = Array.from({ length: n }, (_, i) => resource("Pod", `p-${i}`, "demo", "passed", [
+      rule("gate", "check", "Enforce", "pass"),
+    ]));
+    renderMap({ resources, policy: "gate" });
+    expect(!!screen.queryByRole("button", { name: DICT.map_show_links.en })).toBe(available);
   });
 });
 

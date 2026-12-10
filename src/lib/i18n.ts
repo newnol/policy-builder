@@ -150,6 +150,7 @@ export const DICT = {
   map_no_policy: l("Không policy nào khớp.", "No policy matched."),
   map_generated: l("Tạo thêm", "Generated"),
   map_close: l("Đóng", "Close"),
+  map_show_links: l("Policy → tài nguyên khớp", "Policy → matched resources"),
   map_filter_by: l("Lọc bản đồ theo policy này", "Filter the map by this policy"),
   map_policy_zero: l("{p} không khớp tài nguyên nào. Kiểm tra mục match.", "{p} matches no resources. Check its match block."),
   map_mutate_dropped: l("Thay đổi mutate bị bỏ vì tài nguyên bị chặn.", "The mutation is discarded because the resource is blocked."),

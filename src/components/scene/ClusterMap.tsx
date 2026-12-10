@@ -61,6 +61,7 @@ const HEADER_ORDER: Outcome[] = ["blocked", "unknown", "audited", "warned"];
 const DEFAULT_VIEWPORT = { w: 1000, h: 540 };
 const FAR_SCALE = 0.62;
 const PAD = 12;
+const MAX_POLICY_LINKS = 24;
 const POP_GAP = 10;
 const FOCUS_RING = "outline-none focus-visible:[&>rect]:stroke-ring focus-visible:[&>rect]:stroke-[2.5]";
 
@@ -353,6 +354,12 @@ function Card({
 
   if (aggregate) {
     const open = () => onAggregate(group.name);
+    // Aggregate layouts deliberately omit slots. Keep just the selected workload
+    // reachable rather than remounting every member of its group.
+    const picked = selectedId && selectedId !== namespace?.id
+      ? members.find((r) => r.id === selectedId)
+      : undefined;
+    const pick = () => { if (picked) onOpen(picked.id); };
     return (
       <g role="group" aria-label={name}>
         <g
@@ -366,11 +373,23 @@ function Card({
           <rect x={x} y={y} width={w} height={h} rx={10} className="fill-card stroke-border" />
           {!namespaceHeader && title}
           {header}
-          <text x={x + w / 2} y={y + 57} textAnchor="middle" className="text-[12px] fill-muted-foreground">
+          <text x={x + w / 2} y={y + (picked ? 44 : 57)} textAnchor="middle" className="text-[12px] fill-muted-foreground">
             {t("map_aggregate").replace("{n}", String(members.length))}
           </text>
         </g>
         {namespaceHeader}
+        {picked && (
+          <g role="button" tabIndex={0} aria-pressed="true" data-id={picked.id}
+            aria-label={`${picked.kind} ${picked.name}, ${inputOccurrenceLabel(t, picked) || name}: ${labels.outcome[picked.outcome]}`}
+            onClick={pick} onKeyDown={onKey(pick)} className={cn("cursor-pointer", FOCUS_RING)}>
+            <rect x={x + PAD} y={y + 50} width={w - 2 * PAD} height={24} rx={5} className={LOOK[picked.outcome].rect} />
+            <Glyph icon={LOOK[picked.outcome].icon} x={x + PAD + 5} y={y + 55} size={14} className={LOOK[picked.outcome].text} />
+            <text x={x + PAD + 24} y={y + 66} className="text-[12px] font-semibold fill-foreground">
+              {picked.name.length > 23 ? `${picked.name.slice(0, 21)}…` : picked.name}
+              {picked.inputOccurrence ? ` #${picked.inputOccurrence.index}` : ""}
+            </text>
+          </g>
+        )}
       </g>
     );
   }
@@ -607,6 +626,19 @@ export default function ClusterMap({
   const far = Math.min(viewport.w / vb.w, viewport.h / vb.h) < FAR_SCALE;
   const aggregate = resources.length > MAP_AGGREGATE_ABOVE;
   const hits = shownById.size;
+  const [linkedPolicy, setLinkedPolicy] = useState<string | null>(null);
+  useEffect(() => setLinkedPolicy(null), [policy]);
+  const linkTargets = useMemo(() => {
+    // Namespace header buttons do not have tile coordinates; keep their status
+    // in the filter tally and evidence, but do not draw misleading edges.
+    if (policy === null || aggregate || hits === 0 || hits > MAX_POLICY_LINKS) return [];
+    return map.groups.flatMap((group) => group.slots.flatMap((slot) => {
+      const resource = shownById.get(slot.id);
+      return resource && resource.outcome !== "unmatched" ? [{ slot, outcome: resource.outcome }] : [];
+    }));
+  }, [policy, aggregate, hits, map, shownById]);
+  const showLinks = linkedPolicy !== null && linkedPolicy === policy && linkTargets.length > 0;
+  const linkOrigin = { x: map.viewBox.x + map.viewBox.w / 2, y: map.viewBox.y + 12 };
   const popRes = popoverOpen && selectedId !== null ? (shownById.get(selectedId) ?? null) : null;
   const popOpen = popRes !== null;
 
@@ -625,13 +657,15 @@ export default function ClusterMap({
     const fromMap = clickedIdRef.current === selectedId;
     clickedIdRef.current = null;
     if (!focusRequest || !selectedId || fromMap) return;
-    const slot = map.groups.flatMap((g) => g.slots).find((s) => s.id === selectedId);
-    if (!slot) return;
+    const group = map.groups.find((g) => g.namespaceId === selectedId || g.memberIds.includes(selectedId));
+    if (!group || !shownById.has(selectedId)) return;
+    const slot = group.slots.find((s) => s.id === selectedId);
+    const target = slot ? { ...slot, w: TILE_W, h: TILE_H } : group;
     setVb((prev) => {
-      const inside = slot.x >= prev.x && slot.y >= prev.y && slot.x + TILE_W <= prev.x + prev.w && slot.y + TILE_H <= prev.y + prev.h;
-      return inside ? prev : { ...prev, x: slot.x + TILE_W / 2 - prev.w / 2, y: slot.y + TILE_H / 2 - prev.h / 2 };
+      const inside = target.x >= prev.x && target.y >= prev.y && target.x + target.w <= prev.x + prev.w && target.y + target.h <= prev.y + prev.h;
+      return inside ? prev : { ...prev, x: target.x + target.w / 2 - prev.w / 2, y: target.y + target.h / 2 - prev.h / 2 };
     });
-  }, [focusRequest, selectedId, map]);
+  }, [focusRequest, selectedId, map, shownById]);
 
   // A selection cleared from outside closes the popover; any new selection starts its table folded.
   useEffect(() => {
@@ -872,6 +906,15 @@ export default function ClusterMap({
             </Card>
           );
         })}
+        {showLinks && (
+          <g aria-hidden="true" pointerEvents="none" data-policy-links="">
+            {linkTargets.map(({ slot, outcome }) => (
+              <line key={slot.id} x1={linkOrigin.x} y1={linkOrigin.y} x2={slot.x + TILE_W / 2} y2={slot.y}
+                vectorEffect="non-scaling-stroke" className={cn(LOOK[outcome].rect, "opacity-40")} />
+            ))}
+            <circle cx={linkOrigin.x} cy={linkOrigin.y} r={5} className="fill-primary" />
+          </g>
+        )}
         <rect
           ref={scanRef}
           x={0}
@@ -884,7 +927,7 @@ export default function ClusterMap({
         />
       </svg>
       {policy !== null && (
-        <div className="absolute left-3 top-3 z-[5] flex items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-xs">
+        <div className="absolute left-3 right-24 top-3 z-[5] flex w-fit max-w-[calc(100%_-_7rem)] flex-wrap items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-xs">
           <span>
             {hits > 0 ? (
               <>
@@ -895,6 +938,12 @@ export default function ClusterMap({
               t("map_policy_zero").replace("{p}", policy)
             )}
           </span>
+          {linkTargets.length > 0 && (
+            <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" aria-pressed={showLinks}
+              onClick={() => setLinkedPolicy(showLinks ? null : policy)}>
+              {t("map_show_links")}
+            </Button>
+          )}
           <Button ref={clearRef} variant="link" size="sm" className="h-auto p-0 text-xs" onClick={clearFilter}>
             {t("map_clear_filter")}
           </Button>
