@@ -159,6 +159,40 @@
   color-scheme: dark;
 }
 
+/* Neutral GitHub-style workbench, with deliberately vivid CEL/YAML ink.
+ * Custom changes only bounded accents and syntax; policy outcomes stay semantic. */
+:root:is([data-theme="github-dark"], [data-theme="custom"]) {
+  color-scheme: dark;
+  --night-canvas: #0d1117;
+  --night-panel: #161b22;
+  --night-code: #0d1117;
+  --night-inset: #1b222c;
+  --night-selected: #25303d;
+  --night-border: #30363d;
+  --night-line: #465260;
+  --night-control: #737f8b;
+  --night-text: #e6edf3;
+  --night-muted: #a7b1bc;
+  --night-selection: #26394d;
+  --night-primary: #79b8ff;
+  --night-key: #79c0ff;
+  --night-variable: #8be9fd;
+  --night-call: #50fa7b;
+  --night-operator: #ff79c6;
+  --night-string: #f1fa8c;
+  --night-literal: #ffb86c;
+}
+
+:root[data-theme="custom"] {
+  --night-primary: var(--studio-custom-primary, #79b8ff);
+  --night-key: var(--studio-custom-key, #79c0ff);
+  --night-variable: var(--studio-custom-variable, #8be9fd);
+  --night-call: var(--studio-custom-call, #50fa7b);
+  --night-operator: var(--studio-custom-operator, #ff79c6);
+  --night-string: var(--studio-custom-string, #f1fa8c);
+  --night-literal: var(--studio-custom-literal, #ffb86c);
+}
+
 :root[data-theme="graphite"] {
   --night-canvas: #181a1f;
   --night-panel: #23262d;
