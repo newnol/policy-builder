@@ -1,4 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { Check, ChevronDown } from "lucide-react";
 
 interface Props {
@@ -9,12 +17,12 @@ interface Props {
   children: ReactNode;
 }
 
-export function EditorFileChooser({ path, files, vi, select, children }: Props) {
+export function EditorFileChooser({ path, files, vi, select, children }: Readonly<Props>) {
   const [mode, setMode] = useState<"closed" | "hover" | "pinned">("closed");
   const open = mode !== "closed";
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLFieldSetElement>(null);
   const moveFocus = useRef(false);
   const id = useId();
   const label = vi ? "Chuyển file" : "Switch file";
@@ -45,6 +53,20 @@ export function EditorFileChooser({ path, files, vi, select, children }: Props) 
       document.removeEventListener("keydown", escape);
     };
   }, [open]);
+
+  const navigateFiles = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    const { key, currentTarget } = event;
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
+    const buttons = Array.from(list.current?.querySelectorAll("button") ?? []);
+    const index = buttons.indexOf(currentTarget);
+    if (index < 0) return;
+    event.preventDefault();
+    let next = 0;
+    if (key === "End") next = buttons.length - 1;
+    if (key === "ArrowDown") next = (index + 1) % buttons.length;
+    if (key === "ArrowUp") next = (index - 1 + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  };
 
   return (
     <div
@@ -88,31 +110,15 @@ export function EditorFileChooser({ path, files, vi, select, children }: Props) 
           id={id}
           className="absolute left-0 top-full z-40 w-max max-w-full rounded-md border bg-popover p-1 text-popover-foreground shadow-lg"
         >
-          <div
-            ref={list}
-            role="group"
-            aria-label={vi ? "Các file trong thẻ" : "Files in this tab"}
-            className="max-h-[min(48vh,20rem)] overflow-y-auto"
-            onKeyDown={(e) => {
-              const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
-              if (!keys.includes(e.key)) return;
-              const buttons = Array.from(e.currentTarget.querySelectorAll("button"));
-              const index = buttons.indexOf(e.target as HTMLButtonElement);
-              if (index < 0) return;
-              e.preventDefault();
-              let next = 0;
-              if (e.key === "End") next = buttons.length - 1;
-              if (e.key === "ArrowDown") next = (index + 1) % buttons.length;
-              if (e.key === "ArrowUp") next = (index - 1 + buttons.length) % buttons.length;
-              buttons[next]?.focus();
-            }}
-          >
+          <fieldset ref={list} className="max-h-[min(48vh,20rem)] min-w-0 overflow-y-auto">
+            <legend className="sr-only">{vi ? "Các file trong thẻ" : "Files in this tab"}</legend>
             {files.map((f) => (
               <button
                 key={f.path}
                 type="button"
                 title={f.path}
                 aria-current={f.path === path ? "true" : undefined}
+                onKeyDown={navigateFiles}
                 onClick={() => {
                   select(f.path);
                   trigger.current?.focus();
@@ -126,7 +132,7 @@ export function EditorFileChooser({ path, files, vi, select, children }: Props) 
                 <span className="min-w-0 break-all">{f.path}</span>
               </button>
             ))}
-          </div>
+          </fieldset>
           <details className="border-t px-2 py-1 text-xs">
             <summary className="cursor-pointer py-1">
               {vi ? "Cài đặt file" : "File settings"}
