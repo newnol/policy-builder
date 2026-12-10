@@ -17,7 +17,7 @@ export const DICT = {
   tab_policy: l("Policy", "Policy"),
   tab_resources: l("Tài nguyên", "Resources"),
   tab_context: l("Context", "Context"),
-  examples: l("Policy mẫu", "Examples"),
+  examples: l("Thêm nhanh", "Quick add"),
   labelDemoTitle: l("So sánh ngoại lệ mẫu", "Compare sample exceptions"),
   labelDemoClose: l("Đóng demo", "Close demo"),
   labelDemoScope: l("Chỉ mô phỏng lúc tạo Pod mẫu. Không đọc cluster, không thay đổi workspace hay kết quả Lưu & chạy.", "Simulates creation of bundled sample Pods only. No cluster access and no changes to your workspace or Save & run results."),
