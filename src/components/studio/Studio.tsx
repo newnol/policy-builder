@@ -1253,17 +1253,17 @@ export function Studio({ lang, onLang }: Props) {
                   <li key={o} data-outcome={o}>
                     <button
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setOutcomeFilter((cur) => (cur === o ? "all" : o))}
                       className={cn(
                         "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         active
-                          ? "bg-accent text-accent-foreground ring-1 ring-primary/35"
+                          ? "bg-accent font-medium text-accent-foreground ring-1 ring-primary/45"
                           : "hover:bg-muted/70",
-                        n === 0 && !active && "opacity-45",
                       )}
                     >
                       <span className={cn("size-2 rounded-xs", OUTCOME_META[o].dot)} aria-hidden />
-                      <span className="font-mono font-medium tabular-nums">{n}</span>
+                      <span className={cn("font-mono font-medium tabular-nums", n === 0 && !active && "text-muted-foreground")}>{n}</span>
                       <span className={active ? "text-accent-foreground" : "text-muted-foreground"}>
                         {t(OUTCOME_META[o].label)}
                       </span>

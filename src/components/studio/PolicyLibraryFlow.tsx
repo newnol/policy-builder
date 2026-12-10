@@ -192,7 +192,7 @@ export function PolicyLibraryFlow({
           {resource ? (
             <img alt="" width={30} height={30} src={`/icons/kubernetes/${resource.file}.svg`} />
           ) : (
-            <Boxes className="size-[30px] text-primary" strokeWidth={1.6} aria-hidden />
+            <Boxes className="size-[30px] text-muted-foreground" strokeWidth={1.6} aria-hidden />
           )}
           <span className="break-words text-xs font-medium">{scopeLabel}</span>
           {!resource && kinds.length > 0 && <span className="sr-only">: {kinds.join(", ")}</span>}
@@ -202,7 +202,7 @@ export function PolicyLibraryFlow({
           />
         </li>
         <li className="relative flex min-w-0 flex-col items-center gap-1 px-1">
-          <RuleIcon className="size-[30px] text-primary" strokeWidth={1.6} aria-hidden />
+          <RuleIcon className="size-[30px] text-muted-foreground" strokeWidth={1.6} aria-hidden />
           <span className="break-words text-xs font-medium">{ruleLabel}</span>
           <ArrowRight
             className="absolute -right-2 top-2 size-4 text-muted-foreground"
@@ -210,7 +210,7 @@ export function PolicyLibraryFlow({
           />
         </li>
         <li className="flex min-w-0 flex-col items-center gap-1 px-1">
-          <ActionIcon className="size-[30px] text-primary" strokeWidth={1.6} aria-hidden />
+          <ActionIcon className="size-[30px] text-muted-foreground" strokeWidth={1.6} aria-hidden />
           <span className="break-words text-xs font-medium">{actionLabel}</span>
           {!action && actionNames && <span className="sr-only">: {actionNames}</span>}
         </li>

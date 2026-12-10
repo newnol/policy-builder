@@ -43,18 +43,18 @@ interface ViewBox {
 
 // Status looks; the rect classes are the tile fill and stroke, `text` the icon ink, `fill` the caption ink.
 const LOOK: Record<Outcome, { rect: string; dash?: string; icon: LucideIcon; text: string; fill: string }> = {
-  blocked: { rect: "fill-block/10 stroke-block stroke-[1.5]", icon: Ban, text: "text-block-ink", fill: "fill-block-ink" },
+  blocked: { rect: "fill-map-deny stroke-map-line stroke-[1.5]", icon: Ban, text: "text-block-ink", fill: "fill-block-ink" },
   unknown: {
-    rect: "fill-unknown/8 stroke-unknown stroke-[1.25]",
+    rect: "fill-map-unknown stroke-map-line stroke-[1.25]",
     dash: "4 3",
     icon: CircleHelp,
     text: "text-unknown-ink",
     fill: "fill-unknown-ink",
   },
-  audited: { rect: "fill-audit/12 stroke-audit", icon: Flag, text: "text-audit-ink", fill: "fill-audit-ink" },
-  warned: { rect: "fill-warn/20 stroke-warn", icon: TriangleAlert, text: "text-warn-ink", fill: "fill-warn-ink" },
-  passed: { rect: "fill-allow/10 stroke-allow", icon: Check, text: "text-allow-ink", fill: "fill-allow-ink" },
-  unmatched: { rect: "fill-scene stroke-idle", icon: Minus, text: "text-muted-foreground", fill: "fill-muted-foreground" },
+  audited: { rect: "fill-map-audit stroke-map-line", icon: Flag, text: "text-audit-ink", fill: "fill-audit-ink" },
+  warned: { rect: "fill-map-warn stroke-map-line", icon: TriangleAlert, text: "text-warn-ink", fill: "fill-warn-ink" },
+  passed: { rect: "fill-map-pass stroke-map-line", icon: Check, text: "text-allow-ink", fill: "fill-allow-ink" },
+  unmatched: { rect: "fill-map-unmatched stroke-map-line", icon: Minus, text: "text-muted-foreground", fill: "fill-muted-foreground" },
 };
 
 const HEADER_ORDER: Outcome[] = ["blocked", "unknown", "audited", "warned"];
@@ -63,7 +63,7 @@ const FAR_SCALE = 0.62;
 const PAD = 12;
 const MAX_POLICY_LINKS = 24;
 const POP_GAP = 10;
-const FOCUS_RING = "outline-none focus-visible:[&>rect]:stroke-ring focus-visible:[&>rect]:stroke-[2.5]";
+const FOCUS_RING = "outline-none focus-visible:[&>rect]:stroke-ring focus-visible:[&>rect]:stroke-[3.5]";
 
 /** Fit the content into the viewport; never scale above 1:1 by expanding the box around its centre. */
 function fitView(box: ViewBox, viewport: { w: number; h: number }): ViewBox {
@@ -218,7 +218,7 @@ function Tile({
         height={TILE_H}
         rx={6}
         strokeDasharray={look.dash}
-        className={cn(look.rect, selected ? "stroke-foreground stroke-[2.5]" : "group-hover/tile:stroke-foreground")}
+        className={cn(look.rect, selected ? "stroke-foreground stroke-[2.5]" : "group-hover/tile:stroke-muted-foreground")}
       />
       <Glyph
         icon={look.icon}

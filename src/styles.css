@@ -10,7 +10,7 @@
 @import "tw-animate-css";
 
 /*
- * Design system: a drafting-paper look. Warm paper surfaces, ink text, one blueprint blue,
+ * Design system: a quiet slate workspace. Cool neutral surfaces, ink text, one navigation blue,
  * and six status colors that mean the same thing everywhere (panels and the SVG map):
  * allow = compliant, audit = reported, warn = warned, block = rejected, unknown = not evaluated,
  * idle = out of scope, plus mutate, generate and verify.
@@ -65,53 +65,74 @@
   --color-warn: var(--warn);
   --color-unknown: var(--unknown);
   --color-idle: var(--idle);
+  --color-map-pass: var(--map-pass);
+  --color-map-audit: var(--map-audit);
+  --color-map-deny: var(--map-deny);
+  --color-map-warn: var(--map-warn);
+  --color-map-unknown: var(--map-unknown);
+  --color-map-unmatched: var(--map-unmatched);
+  --color-map-line: var(--map-line);
+  --color-modal-scrim: var(--modal-scrim);
 }
 
 :root {
   --radius: 0.5rem;
-  --background: oklch(0.974 0.005 85);
-  --foreground: oklch(0.24 0.035 258);
-  --card: oklch(0.997 0.002 85);
-  --card-foreground: oklch(0.24 0.035 258);
-  --popover: oklch(0.997 0.002 85);
-  --popover-foreground: oklch(0.24 0.035 258);
-  --primary: oklch(0.42 0.13 258);
-  --primary-foreground: oklch(0.985 0.004 85);
-  --secondary: oklch(0.952 0.006 85);
-  --secondary-foreground: oklch(0.24 0.035 258);
-  --muted: oklch(0.956 0.006 85);
-  --muted-foreground: oklch(0.46 0.02 258);
-  --accent: oklch(0.935 0.022 258);
-  --accent-foreground: oklch(0.28 0.08 258);
-  --destructive: oklch(0.55 0.2 27);
-  --destructive-foreground: oklch(0.985 0.004 85);
-  --border: oklch(0.905 0.008 85);
-  --input: oklch(0.885 0.009 85);
-  --ring: oklch(0.42 0.13 258);
-  --allow: oklch(0.55 0.13 152);
-  --audit: oklch(0.74 0.15 75);
-  --audit-ink: oklch(0.47 0.1 70);
-  --allow-ink: oklch(0.42 0.11 152);
-  --block-ink: oklch(0.46 0.18 27);
-  --warn-ink: oklch(0.45 0.09 95);
-  --unknown-ink: oklch(0.4 0.03 258);
-  --mutate-ink: oklch(0.45 0.14 248);
-  --generate-ink: oklch(0.44 0.16 300);
-  --block: oklch(0.55 0.2 27);
-  --mutate: oklch(0.55 0.15 248);
-  --generate: oklch(0.52 0.17 300);
-  --verify: oklch(0.53 0.09 200);
-  --scene: oklch(0.955 0.01 85);
-  --warn: oklch(0.85 0.13 95);
-  --unknown: oklch(0.62 0.02 258);
-  --idle: oklch(0.84 0.012 85);
+  --background: oklch(0.96920 0.00343 247.86);
+  --foreground: oklch(0.31718 0.02930 254.66);
+  --card: oklch(0.98761 0.00170 247.84);
+  --card-foreground: oklch(0.31718 0.02930 254.66);
+  --popover: oklch(0.98761 0.00170 247.84);
+  --popover-foreground: oklch(0.31718 0.02930 254.66);
+  --primary: oklch(0.46043 0.07795 249.86);
+  --primary-foreground: oklch(1.00000 0.00000 0.00);
+  --secondary: oklch(0.95596 0.00589 239.82);
+  --secondary-foreground: oklch(0.31718 0.02930 254.66);
+  --muted: oklch(0.95596 0.00589 239.82);
+  --muted-foreground: oklch(0.48644 0.03307 251.72);
+  --accent: oklch(0.93937 0.01381 247.97);
+  --accent-foreground: oklch(0.41017 0.05877 248.61);
+  --destructive: oklch(0.48609 0.09099 13.48);
+  --destructive-foreground: oklch(1.00000 0.00000 0.00);
+  --border: oklch(0.91224 0.01114 243.66);
+  --input: oklch(0.59291 0.02587 246.26);
+  --ring: oklch(0.46043 0.07795 249.86);
+  --allow: oklch(0.50890 0.05639 160.61);
+  --audit: oklch(0.52487 0.08999 77.49);
+  --audit-ink: oklch(0.47259 0.08235 77.63);
+  --allow-ink: oklch(0.46368 0.06085 165.74);
+  --block-ink: oklch(0.48609 0.09099 13.48);
+  --warn-ink: oklch(0.47752 0.08853 50.96);
+  --unknown-ink: oklch(0.49311 0.03162 250.15);
+  --mutate-ink: oklch(0.46227 0.06310 241.83);
+  --generate-ink: oklch(0.47372 0.07455 304.10);
+  --block: oklch(0.48609 0.09099 13.48);
+  --mutate: oklch(0.50937 0.05819 248.19);
+  --generate: oklch(0.52169 0.07516 305.84);
+  --verify: oklch(0.50003 0.05586 200.41);
+  --scene: oklch(0.95596 0.00589 239.82);
+  --warn: oklch(0.53378 0.09645 50.33);
+  --unknown: oklch(0.54508 0.02640 246.32);
+  --idle: oklch(0.60681 0.02381 246.05);
+  --map-pass: oklch(0.98761 0.00170 247.84);
+  --map-audit: oklch(0.95380 0.02003 84.59);
+  --map-deny: oklch(0.94926 0.01217 4.75);
+  --map-warn: oklch(0.94567 0.01946 55.15);
+  --map-unknown: oklch(0.95596 0.00589 239.82);
+  --map-unmatched: oklch(0.94345 0.00762 241.67);
+  --map-line: oklch(0.87113 0.01653 245.11);
+  --modal-scrim: oklch(0.25 0.02 250 / 0.54);
+  --syntax-key: #355c85;
+  --syntax-string: #326452;
+  --syntax-literal: #8b4b67;
+  --syntax-call: #674d86;
+  --syntax-operator: #875224;
 }
 
 @layer base {
   * {
     border-color: var(--color-border);
     scrollbar-width: thin;
-    scrollbar-color: oklch(0.8 0.01 85) transparent;
+    scrollbar-color: var(--input) transparent;
   }
 
   body {
@@ -123,27 +144,32 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  ::placeholder {
+    color: var(--muted-foreground);
+    opacity: 1;
+  }
+
   ::selection {
-    background-color: oklch(0.42 0.13 258 / 0.16);
+    background-color: var(--accent);
     color: var(--foreground);
   }
 }
 
-/* Syntax colors are scoped to the Library's read-only code, not run outcomes. */
+/* Editor and preview share syntax ink, which is independent of policy outcomes. */
 .policy-code [data-syntax="key"] {
-  color: #234e91;
+  color: var(--syntax-key);
   font-weight: 600;
 }
 .policy-code [data-syntax="string"] {
-  color: #22634b;
+  color: var(--syntax-string);
 }
 .policy-code [data-syntax="literal"] {
-  color: #98405e;
+  color: var(--syntax-literal);
 }
 .policy-code [data-syntax="call"] {
-  color: #68418b;
+  color: var(--syntax-call);
 }
 .policy-code [data-syntax="operator"] {
-  color: #8a4916;
+  color: var(--syntax-operator);
   font-weight: 600;
 }

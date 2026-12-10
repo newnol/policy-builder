@@ -1,19 +1,50 @@
 import { yaml } from "@codemirror/lang-yaml";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import { tags } from "@lezer/highlight";
 import CodeMirror from "@uiw/react-codemirror";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { findResourceOffset, findRuleOffset, type RuleIdentity } from "@/lib/kyverno/resource-location";
+import {
+  findResourceOffset,
+  findRuleOffset,
+  type RuleIdentity,
+} from "@/lib/kyverno/resource-location";
 import type { ResourceResult } from "@/lib/kyverno/types";
 
 const theme = EditorView.theme({
-  "&": { height: "100%", fontSize: "12.5px", backgroundColor: "var(--card)", color: "var(--foreground)" },
+  "&": {
+    height: "100%",
+    fontSize: "12.5px",
+    backgroundColor: "var(--card)",
+    color: "var(--foreground)",
+  },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.55", overscrollBehavior: "contain" },
-  ".cm-gutters": { backgroundColor: "var(--muted)", color: "var(--muted-foreground)", border: "none" },
+  ".cm-scroller": {
+    fontFamily: "var(--font-mono)",
+    lineHeight: "1.55",
+    overscrollBehavior: "contain",
+  },
+  ".cm-gutters": {
+    backgroundColor: "var(--muted)",
+    color: "var(--muted-foreground)",
+    border: "none",
+  },
   ".cm-activeLine": { backgroundColor: "color-mix(in oklab, var(--accent) 55%, transparent)" },
   ".cm-activeLineGutter": { backgroundColor: "var(--accent)" },
 });
+
+const yamlInk = syntaxHighlighting(
+  HighlightStyle.define([
+    { tag: tags.definition(tags.propertyName), color: "var(--syntax-key)" },
+    { tag: [tags.string, tags.attributeValue], color: "var(--syntax-string)" },
+    { tag: [tags.number, tags.bool, tags.null, tags.atom], color: "var(--syntax-literal)" },
+    { tag: [tags.keyword, tags.labelName, tags.typeName], color: "var(--syntax-call)" },
+    { tag: tags.special(tags.string), color: "var(--syntax-operator)" },
+    { tag: [tags.comment, tags.meta], color: "var(--muted-foreground)" },
+    { tag: tags.invalid, color: "var(--block-ink)" },
+  ]),
+);
 
 export interface RevealLineRequest {
   line: number;
@@ -36,7 +67,10 @@ export default function YamlEditor({
   onChange: (value: string) => void;
   onSave: () => void;
   label: string;
-  reveal?: { resource: Pick<ResourceResult, "kind" | "name" | "namespace">; request: number } | null;
+  reveal?: {
+    resource: Pick<ResourceResult, "kind" | "name" | "namespace">;
+    request: number;
+  } | null;
   revealRule?: (RuleIdentity & { request: number }) | null;
   revealLine?: RevealLineRequest | null;
   onRevealFocus?: (request: RevealLineRequest) => void;
@@ -48,6 +82,7 @@ export default function YamlEditor({
     () => [
       yaml(),
       theme,
+      yamlInk,
       EditorView.contentAttributes.of({ "aria-label": label }),
       Prec.highest(
         keymap.of([
@@ -95,7 +130,12 @@ export default function YamlEditor({
       extensions={extensions}
       height="100%"
       className="h-full"
-      basicSetup={{ foldGutter: true, highlightActiveLine: true, tabSize: 2 }}
+      basicSetup={{
+        foldGutter: true,
+        highlightActiveLine: true,
+        syntaxHighlighting: false,
+        tabSize: 2,
+      }}
     />
   );
 }
