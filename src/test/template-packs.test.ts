@@ -13,6 +13,24 @@ const [baseline, restricted, best] = TEMPLATE_PACKS as [
   (typeof TEMPLATE_PACKS)[number],
 ];
 describe("offline template packs", () => {
+  it("shows fixture coverage before insertion, including shared Baseline files", () => {
+    for (const pack of TEMPLATE_PACKS) {
+      const policies = new Set(pack.files.map((file) => file.yaml));
+      const violations = PACK_MATRIX.filter(
+        (row) => row.name.endsWith(": violating") && policies.has(row.policy),
+      );
+      const findings = violations.filter((row) => row.outcome === "audited").length;
+      const unknown = violations.filter((row) => row.outcome === "unknown").length;
+      expect(violations.length).toBe(pack.files.length);
+      expect(findings + unknown).toBe(violations.length);
+      for (const lang of ["en", "vi"] as const) {
+        expect(pack.desc[lang]).toContain(`${findings}/${violations.length}`);
+      }
+      expect(pack.desc.en).toContain(`${unknown} Not simulated`);
+      expect(pack.desc.vi).toContain(`${unknown} ca chưa mô phỏng`);
+    }
+  });
+
   it("keeps the pinned upstream groups and includes two fixtures for every unique policy", () => {
     expect(TEMPLATE_PACKS.map((p) => p.files.length)).toEqual([12, 19, 15]);
     expect(PACK_MATRIX).toHaveLength(68);
