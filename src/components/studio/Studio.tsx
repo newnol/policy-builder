@@ -1,4 +1,5 @@
 import { ClientOnly } from "@tanstack/react-router";
+import { ThemePicker } from "./ThemePicker";
 import { Check, Play, PanelLeft, PanelLeftClose, PanelLeftOpen, Database, Server, Globe, BarChart3, Boxes, RotateCcw, FolderOpen, Download, Upload, ChevronDown, FileCode2, FilePlus2, Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { workloadIcon } from "@/lib/kyverno/workload-icon";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -711,6 +712,7 @@ export function Studio({ lang, onLang }: Props) {
             </DropdownMenuContent>
           </DropdownMenu>
           <span className="hidden h-4 w-px bg-border sm:block" aria-hidden />
+          <ThemePicker lang={lang} />
           <Segmented<Lang>
             label={t("langAria")}
             value={lang}

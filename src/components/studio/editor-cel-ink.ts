@@ -80,7 +80,7 @@ export const celInk = [
     ),
   ),
   EditorView.theme({
-    ".cm-cel-variable": { color: "#235e70" },
+    ".cm-cel-variable": { color: "var(--syntax-variable)" },
     ".cm-cel-call": { color: "var(--syntax-call)", fontWeight: "600" },
     ".cm-cel-operator": { color: "var(--syntax-operator)", fontWeight: "700" },
     ".cm-cel-literal": { color: "var(--syntax-literal)" },

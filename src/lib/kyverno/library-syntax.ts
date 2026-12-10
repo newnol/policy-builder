@@ -1,6 +1,6 @@
 import { isPair, isScalar, parseDocument, visit, type Scalar } from "yaml";
 
-type Syntax = "key" | "string" | "literal" | "call" | "operator";
+type Syntax = "key" | "string" | "literal" | "call" | "operator" | "variable";
 type Range = { from: number; to: number; syntax: Syntax };
 export type PolicySyntaxPart = { offset: number; text: string; syntax?: Syntax };
 
@@ -19,10 +19,10 @@ function matchAt(pattern: RegExp, text: string, at: number) {
   return pattern.exec(text)?.[0];
 }
 
-function wordSyntax(word: string, source: string, end: number): Syntax | undefined {
+function wordSyntax(word: string, source: string, end: number): Syntax {
   if (word === "in") return "operator";
   if (literalWords.has(word)) return "literal";
-  return matchAt(callSuffix, source, end) ? "call" : undefined;
+  return matchAt(callSuffix, source, end) ? "call" : "variable";
 }
 
 function tokenAt(source: string, at: number): { length: number; syntax?: Syntax | undefined } {
@@ -49,10 +49,10 @@ function tokenAt(source: string, at: number): { length: number; syntax?: Syntax 
 
 /** Source offsets for presentation only; never evaluates or rewrites CEL. */
 export function editorCelTokens(source: string) {
-  const ranges: { from: number; to: number; syntax: Syntax | "variable" }[] = [];
+  const ranges: { from: number; to: number; syntax: Syntax }[] = [];
   for (let at = 0; at < source.length;) {
     const token = tokenAt(source, at);
-    const syntax = token.syntax ?? (/[A-Za-z_]/.test(source.charAt(at)) ? "variable" : undefined);
+    const syntax = token.syntax;
     if (syntax) ranges.push({ from: at, to: at + token.length, syntax });
     at += token.length;
   }
