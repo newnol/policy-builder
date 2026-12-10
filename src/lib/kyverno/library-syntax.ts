@@ -25,7 +25,7 @@ function wordSyntax(word: string, source: string, end: number): Syntax | undefin
   return matchAt(callSuffix, source, end) ? "call" : undefined;
 }
 
-function tokenAt(source: string, at: number): { length: number; syntax?: Syntax } {
+function tokenAt(source: string, at: number): { length: number; syntax?: Syntax | undefined } {
   const char = source.charAt(at);
   const word = matchAt(identifier, source, at);
   if (word) return { length: word.length, syntax: wordSyntax(word, source, at + word.length) };
