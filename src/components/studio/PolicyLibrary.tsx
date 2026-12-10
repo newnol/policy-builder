@@ -210,7 +210,7 @@ export function PolicyLibrary({
                       }}
                       className={cn(
                         "my-0.5 flex min-w-0 flex-1 items-center gap-2 rounded px-2 text-left text-sm hover:bg-muted",
-                        active && "bg-muted font-semibold",
+                        active && "bg-accent font-semibold text-accent-foreground",
                       )}
                     >
                       <span className="min-w-0 flex-1 break-words py-2">{row.title[lang]}</span>
