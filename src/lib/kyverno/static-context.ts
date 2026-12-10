@@ -50,10 +50,17 @@ function tokens(expression: string): (string | number)[] | null {
   const source = expression.trim();
   if (!source || source.length > 2048) return null;
   const key = /[A-Za-z_][A-Za-z0-9_]*|"(?:[^"\\]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*"/y;
-  const index = /\[(-?(?:0|[1-9]\d*))\]/y;
+  const index = /\[[ \t\r\n]*(-?(?:0|[1-9]\d*))[ \t\r\n]*\]/y;
+  const space = /[ \t\r\n]*/y;
   const result: (string | number)[] = [];
   let pos = 0;
+  const skipSpace = () => {
+    space.lastIndex = pos;
+    space.exec(source);
+    pos = space.lastIndex;
+  };
   while (pos < source.length && result.length < 64) {
+    skipSpace();
     if (source[pos] === "[") {
       index.lastIndex = pos;
       const m = index.exec(source);
@@ -63,7 +70,10 @@ function tokens(expression: string): (string | number)[] | null {
       result.push(n);
       pos = index.lastIndex;
     } else {
-      if (pos && source[pos++] !== ".") return null;
+      if (pos) {
+        if (source[pos++] !== ".") return null;
+        skipSpace();
+      }
       key.lastIndex = pos;
       const m = key.exec(source);
       if (!m) return null;

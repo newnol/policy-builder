@@ -69,6 +69,19 @@ describe("classic static context through YAML inputs", () => {
     };
     expect(evaluate(rule).results[0]?.message.en).toContain("expected front; {{ missing }}");
   });
+  it("accepts JMESPath token whitespace without changing quoted keys or joining digits", () => {
+    const rule = (jmesPath: string) => ({
+      context: [{ name: "want", variable: { jmesPath, default: "web" } }],
+      validate: { pattern: { metadata: { name: "{{want}}" } } },
+    });
+    const spaced = rule("request . object . spec . containers [ 0 ] . name");
+    expect(evaluate(spaced).outcome).toBe("blocked");
+    expect(evaluate(spaced, [], [{ ...pod, metadata: { ...pod.metadata, name: "front" } }]).outcome).toBe("passed");
+    const labeled = { ...pod, metadata: { ...pod.metadata, labels: { "demo label": "web" } } };
+    expect(evaluate(rule('request . object.metadata.labels . "demo label"'), [], [labeled]).outcome).toBe("passed");
+    for (const query of ["request.object.spec.containers[0 1].name", "request.object.metadata.na me", "request . [0]"])
+      expect(evaluate(rule(query)).outcome).toBe("unknown");
+  });
   it("preserves typed values in a strategic merge patch", () => {
     const result = evaluate({
       context: [{ name: "count", variable: { value: 3 } }],
