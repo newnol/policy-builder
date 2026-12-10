@@ -18,6 +18,9 @@ it("links every distinct library template to a relevant chapter on kubernetes.io
 
 it("points beyond landing pages for specific fields and operations", () => {
   expect(policyReference("disallow-host-path")?.href).toMatch(/#hostpath$/);
+  expect(policyReference("disallow-host-ports")?.href).toBe(
+    "https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline",
+  );
   expect(policyReference("restrict-node-port")?.href).toMatch(/#type-nodeport$/);
   expect(policyReference("require-pod-requests-limits")?.href).toMatch(/#requests-and-limits$/);
   expect(policyReference("verify-images")?.href).toMatch(/#imagepolicywebhook$/);

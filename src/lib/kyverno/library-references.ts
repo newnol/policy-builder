@@ -148,10 +148,10 @@ const references = new Map<string, Reference>([
   ],
   [
     "disallow-host-ports",
-    concepts(
-      "configuration/overview/#avoid-hostport-and-hostnetwork-unless-absolutely-necessary",
-      "Service guidance and hostPort",
-      "Hướng dẫn Service và hostPort",
+    pss(
+      "baseline",
+      "Host ports in Pod Security Standards",
+      "HostPort trong Pod Security Standards",
     ),
   ],
   [
