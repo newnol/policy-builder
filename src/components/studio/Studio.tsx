@@ -51,6 +51,7 @@ import { cn } from "@/lib/utils";
 import { ACTION_LABEL, OUTCOME_META, OUTCOMES, Panel, Segmented, STATUS_META, TYPE_LABEL } from "./parts";
 import { WorkspaceFiles } from "./WorkspaceFiles";
 import { RequireLabelsDemo } from "./RequireLabelsDemo";
+import { PolicyLibrary } from "./PolicyLibrary";
 import { CoverageNote } from "./CoverageNote";
 import type { RevealLineRequest } from "./YamlEditor";
 
@@ -873,12 +874,13 @@ export function Studio({ lang, onLang }: Props) {
                   />
                 )}
                 <div className="contents sm:ml-auto sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-2">
+                  <PolicyLibrary lang={lang} files={files} addExample={addExample} addPack={addPack} />
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
                         type="button"
                         size="sm"
-                        variant="outline"
+                        variant="ghost"
                         className="h-11 gap-1.5 text-xs lg:h-8"
                         ref={examplesButton}
                         data-testid="examples-menu"
