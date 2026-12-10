@@ -70,7 +70,16 @@ export function PolicyLibrary({
     : tx("Add to draft", "Thêm vào bản nháp");
 
   const moveFocus = (target: typeof detailHeading | typeof previewButton) => {
-    requestAnimationFrame(() => target.current?.focus());
+    if (!window.matchMedia?.("(max-width: 47.999rem)").matches) {
+      target.current?.focus();
+      return;
+    }
+    // On touch layouts the destination is hidden until React swaps panes.
+    const origin = document.activeElement;
+    requestAnimationFrame(() => {
+      if (document.activeElement === origin || document.activeElement === document.body)
+        target.current?.focus();
+    });
   };
   const close = () => {
     setOpen(false);
