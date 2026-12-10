@@ -77,6 +77,8 @@ try {
   const external = [];
   const requests = [];
   const MARKER = "smoke-exfil-marker-3f9a1c";
+  let expectBeforeUnload = false;
+  let beforeUnloadCount = 0;
   ws.addEventListener("message", (event) => {
     const message = JSON.parse(event.data);
     if (message.method === "Network.requestWillBeSent") {
@@ -84,6 +86,10 @@ try {
       if (!/^https?:/.test(url)) return;
       requests.push({ url, postData: message.params.request.postData ?? "" });
       if (!url.startsWith(`${origin}/`)) external.push(url);
+    }
+    if (message.method === "Page.javascriptDialogOpening" && message.params.type === "beforeunload") {
+      beforeUnloadCount += 1;
+      void call("Page.handleJavaScriptDialog", { accept: expectBeforeUnload });
     }
     if (!message.id) return;
     const task = pending.get(message.id); pending.delete(message.id);
@@ -178,7 +184,17 @@ try {
   await sleep(500);
   assert.ok(await evaluate(`!!document.querySelector('[role=alert]')`), "Invalid YAML did not show an error alert");
   assert.ok(await evaluate(`document.querySelector('[role=alert]').innerText.includes('line')`), "Error alert did not identify a line");
+  // A real click gives the page sticky activation so Chrome can warn.
+  const draftPoint = await evaluate(`(() => {
+    const bounds = document.querySelector(".cm-content").getBoundingClientRect();
+    return { x: bounds.left + 8, y: bounds.top + 8 };
+  })()`);
+  await call("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...draftPoint });
+  await call("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...draftPoint });
+  expectBeforeUnload = true;
   await reloadAndWait();
+  expectBeforeUnload = false;
+  assert.equal(beforeUnloadCount, 1, "Reload with an unapplied draft must trigger the browser leave warning");
   // Empty result state must be explicit.
   await evaluate(`(() => { const input = document.querySelector('[aria-label="Search resources"]'); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; setter.call(input, "zzz-no-match"); input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await sleep(300);
@@ -189,6 +205,7 @@ try {
   // Narrow viewport: layout must stack and stay usable.
   await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await reloadAndWait();
+  assert.equal(beforeUnloadCount, 1, "Unchanged workspace must not prompt");
   assert.ok(await evaluate(`getComputedStyle(document.querySelector('main')).gridTemplateColumns.split(' ').filter(Boolean).length === 1`), "Layout did not stack to one column on a narrow viewport");
   const activeView = (view) =>
     evaluate(`document.querySelector('[aria-controls="studio-${view}"]').getAttribute('aria-pressed') === 'true'`);
