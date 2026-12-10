@@ -31,9 +31,9 @@ export function PolicyLibrary({
 }>) {
   const tx = (en: string, vi: string) => (lang === "vi" ? vi : en);
   const [open, setOpen] = useState(false);
-  const [groupId, setGroup] = useState("starter");
+  const [groupId, setGroupId] = useState("starter");
   const [chosen, setChosen] = useState("");
-  const [peekKey, setPeek] = useState("");
+  const [peekKey, setPeekKey] = useState("");
   const [detail, setDetail] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const previewPane = useRef<HTMLElement>(null);
@@ -54,6 +54,10 @@ export function PolicyLibrary({
     .filter((sample) => !existing.has(sample.yaml.trim()));
   const count = batch.length;
   const title = tx("Policy library", "Thư viện policy");
+  const policyNoun = count === 1 ? "policy" : "policies";
+  const addLabel = count
+    ? tx(`Add ${count} ${policyNoun}`, `Thêm ${count} policy`)
+    : tx("Add to draft", "Thêm vào bản nháp");
 
   const moveFocus = (target: typeof detailHeading | typeof previewButton) => {
     if (window.matchMedia?.("(max-width: 47.999rem)").matches)
@@ -62,14 +66,14 @@ export function PolicyLibrary({
   const close = () => {
     setOpen(false);
     setSelected(new Set());
-    setPeek("");
+    setPeekKey("");
     setDetail(false);
   };
   const selectGroup = (id: string) => {
     if (previewPane.current) previewPane.current.scrollTop = 0;
-    setGroup(id);
+    setGroupId(id);
     setChosen("");
-    setPeek("");
+    setPeekKey("");
     setDetail(false);
   };
   const toggle = (sample: Sample, checked: boolean) => {
@@ -150,15 +154,15 @@ export function PolicyLibrary({
                       type="button"
                       aria-current={active ? "true" : undefined}
                       onPointerEnter={(e) => {
-                        if (e.pointerType === "mouse") setPeek(key);
+                        if (e.pointerType === "mouse") setPeekKey(key);
                       }}
-                      onPointerLeave={() => setPeek("")}
-                      onFocus={() => setPeek(key)}
-                      onBlur={() => setPeek("")}
+                      onPointerLeave={() => setPeekKey("")}
+                      onFocus={() => setPeekKey(key)}
+                      onBlur={() => setPeekKey("")}
                       onClick={() => {
                         if (previewPane.current) previewPane.current.scrollTop = 0;
                         setChosen(key);
-                        setPeek("");
+                        setPeekKey("");
                         setDetail(true);
                         moveFocus(detailHeading);
                       }}
@@ -232,11 +236,11 @@ export function PolicyLibrary({
         </div>
 
         <footer className="flex shrink-0 items-center justify-between gap-3 border-t px-4 py-3 sm:px-6">
-          <span role="status" className="min-w-0 text-xs tabular-nums text-muted-foreground">
+          <output className="min-w-0 text-xs tabular-nums text-muted-foreground">
             {count
               ? tx(`${count} selected`, `Đã chọn ${count}`)
               : tx("None selected", "Chưa chọn mẫu")}
-          </span>
+          </output>
           <Button
             type="button"
             size="sm"
@@ -245,9 +249,7 @@ export function PolicyLibrary({
             onClick={add}
           >
             <Plus aria-hidden />
-            {count
-              ? tx(`Add ${count} ${count === 1 ? "policy" : "policies"}`, `Thêm ${count} policy`)
-              : tx("Add to draft", "Thêm vào bản nháp")}
+            {addLabel}
           </Button>
         </footer>
       </DialogContent>
@@ -262,6 +264,13 @@ function PolicyFlow({
   rules: ReturnType<typeof summarizePolicy>["rules"];
   tx: (en: string, vi: string) => string;
 }>) {
+  const seen = new Map<string, number>();
+  const keyedRules = rules.map((rule) => {
+    const identity = JSON.stringify(rule);
+    const occurrence = (seen.get(identity) ?? 0) + 1;
+    seen.set(identity, occurrence);
+    return { key: `${identity}:${occurrence}`, rule };
+  });
   return (
     <details className="border-y py-2">
       <summary className="cursor-pointer rounded py-2 text-sm font-medium">
@@ -270,8 +279,8 @@ function PolicyFlow({
       <p className="mt-1 text-xs text-muted-foreground">
         {tx("From YAML, not a simulation result.", "Đọc từ YAML, không phải kết quả chạy.")}
       </p>
-      {rules.map((rule, index) => (
-        <div key={index} className="my-3">
+      {keyedRules.map(({ key, rule }, index) => (
+        <div key={key} className="my-3">
           {rules.length > 1 && (
             <p className="mb-2 text-xs font-medium">
               {tx("Rule", "Quy tắc")} {index + 1}
