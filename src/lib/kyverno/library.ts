@@ -35,6 +35,7 @@ const strings = (v: unknown) => list(v).filter((s): s is string => typeof s === 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const join = (parts: string[]) => [...new Set(parts.filter(Boolean))].join(", ");
 export interface RuleView {
+  resourceKinds: string[];
   scope: string;
   check: string;
   action: string;
@@ -55,17 +56,15 @@ function validatingPolicyRules(spec: Fields): RuleView[] {
   const ns = str(
     obj(obj(match["namespaceSelector"])["matchLabels"])["kubernetes.io/metadata.name"],
   );
-  const scope = [
-    join(rows.flatMap((row) => strings(row["resources"]))),
-    join(rows.flatMap((row) => strings(row["operations"]))),
-    ns,
-  ]
+  const resourceKinds = [...new Set(rows.flatMap((row) => strings(row["resources"])))];
+  const scope = [join(resourceKinds), join(rows.flatMap((row) => strings(row["operations"]))), ns]
     .filter(Boolean)
     .join(" · ");
   const action = join(strings(spec["validationActions"]));
   return list(spec["validations"])
     .map(obj)
     .map((validation) => ({
+      resourceKinds,
       scope,
       check:
         str(validation["message"]) ||
@@ -111,6 +110,9 @@ function classicRules(spec: Fields): RuleView[] {
       const clauses = [match, ...list(match["any"]).map(obj), ...list(match["all"]).map(obj)];
       const validate = obj(rule["validate"]);
       return {
+        resourceKinds: [
+          ...new Set(clauses.flatMap((clause) => strings(obj(clause["resources"])["kinds"]))),
+        ],
         scope: join(clauses.map(describeClause)),
         check:
           str(validate["message"]) ||

@@ -88,3 +88,63 @@ it("only runs the pinned example after explicitly trying sample Pods", async () 
   expect(trigger).toHaveAttribute("aria-disabled", "false");
   expect(addExamples).not.toHaveBeenCalled();
 });
+
+it("selects and clears only the active collection, shows mixed state, and skips existing drafts", () => {
+  const addExamples = vi.fn();
+  const starter = libraryGroups[0]!;
+  const present = starter.items.find((sample) => sample.id === "pss-capabilities")!;
+  render(
+    <PolicyLibrary
+      lang="en"
+      files={[
+        {
+          path: "existing.yaml",
+          content: present.yaml,
+          enabled: false,
+          role: "policy",
+        },
+      ]}
+      addExamples={addExamples}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Policy library" }));
+  const popup = within(screen.getByRole("dialog"));
+  const selectAll = popup.getByRole("checkbox", { name: "Select all in collection" });
+  const collection = popup.getByRole("combobox", { name: "Collection" });
+  fireEvent.click(popup.getByRole("checkbox", { name: /Block :latest/ }));
+  expect(selectAll).toBePartiallyChecked();
+  fireEvent.click(selectAll);
+  expect(selectAll).toBeChecked();
+  expect(popup.getByRole("button", { name: "Add 6 policies" })).toBeEnabled();
+  fireEvent.change(collection, { target: { value: "pss-baseline" } });
+  expect(selectAll).not.toBeChecked();
+  fireEvent.click(selectAll);
+  expect(popup.getByRole("button", { name: "Add 18 policies" })).toBeEnabled();
+  fireEvent.change(collection, { target: { value: "pss-restricted" } });
+  expect(selectAll).toBePartiallyChecked();
+  fireEvent.click(selectAll);
+  expect(popup.getByRole("button", { name: "Add 25 policies" })).toBeEnabled();
+  fireEvent.click(selectAll);
+  expect(popup.getByRole("button", { name: "Add 6 policies" })).toBeEnabled();
+  expect(addExamples).not.toHaveBeenCalled();
+  fireEvent.click(popup.getByRole("button", { name: "Add 6 policies" }));
+  expect(addExamples).toHaveBeenCalledExactlyOnceWith(
+    starter.items.filter((sample) => sample !== present),
+  );
+});
+
+it("shows a resource icon and one topic-specific Kubernetes link for the opened template", () => {
+  render(<PolicyLibrary lang="en" files={[]} addExamples={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Policy library" }));
+  const popup = within(screen.getByRole("dialog"));
+  fireEvent.click(popup.getByRole("button", { name: /NetworkPolicy and quota per namespace/ }));
+  expect(
+    popup.getByRole("list", { name: "Scope, rule, action" }).querySelector("img"),
+  ).toHaveAttribute("src", "/icons/kubernetes/ns.svg");
+  expect(popup.getByRole("link", { name: /K8s Docs/ })).toHaveAttribute(
+    "href",
+    expect.stringMatching(/^https:\/\/kubernetes\.io\/docs\//),
+  );
+  expect(popup.getByText("Flow details").closest("details")).not.toHaveAttribute("open");
+  expect(popup.getByRole("button", { name: "Add to draft" })).toBeDisabled();
+});
