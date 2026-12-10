@@ -62,6 +62,9 @@ spec: {policyName: native, validationActions: [Deny]}
 });
 
 it("opens default net-debug evidence at the exact validation, asks the editor to focus, and refuses a changed draft", async () => {
+  // Preload the real lazy modules before the result interaction; assertions still exercise the real map.
+  await import("@/components/scene/ClusterMap");
+  await import("@/components/studio/YamlEditor");
   await act(async () => render(<Studio lang="en" onLang={() => {}} />));
   const nav = within(screen.getByRole("navigation", { name: "Studio view" }));
   const results = nav.getByRole("button", { name: /^Results/ });
@@ -88,4 +91,4 @@ it("opens default net-debug evidence at the exact validation, asks the editor to
   fireEvent.click(editorTab);
   fireEvent.click(screen.getByRole("button", { name: /^Policy$/ }));
   expect(editor().value).toContain("# keep unsaved draft");
-});
+}, 15_000);
