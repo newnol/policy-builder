@@ -20,4 +20,4 @@ If you paste a Kubernetes `Secret`, its metadata (name, namespace, keys) can be 
 
 ## Clearing your workspace
 
-Close the tab to discard everything, or clear the editor tabs manually. There is no server-side copy to delete because nothing is ever uploaded.
+Closing or reloading the tab discards its in-memory workspace. If you have edits that were not applied with **Save & run**, the browser may show its own generic leave warning. Browsers can skip the warning, especially on mobile. **Save & run** only updates the simulation; to keep your workspace across sessions, download it with **Workspace → Save workspace (.json)**. There is no server-side copy to delete because nothing is ever uploaded.

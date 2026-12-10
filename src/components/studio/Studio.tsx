@@ -588,6 +588,15 @@ export function Studio({ lang, onLang }: Props) {
   };
 
   const dirty = useMemo(() => isWorkspaceDirty(files, appliedFiles), [files, appliedFiles]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warnAboutDrafts = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warnAboutDrafts);
+    return () => window.removeEventListener("beforeunload", warnAboutDrafts);
+  }, [dirty]);
   let saveStateLabel: DictKey = "applied";
   if (saving) saveStateLabel = "running";
   else if (dirty) saveStateLabel = "unsaved";
