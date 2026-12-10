@@ -119,6 +119,29 @@ describe("WorkspaceFiles vertical file-tab sidebar", () => {
     expect(document.activeElement).toBe(firstTab);
   });
 
+  it("reveals a newly created file even when the explorer filter doesn't match its name", () => {
+    const t = makeT("en");
+    const seed: WorkspaceEntry[] = Array.from({ length: 6 }, (_, i) => ({
+      path: `existing-${i}.yaml`, role: "policy", content: "", enabled: true,
+    }));
+    function Harness() {
+      const [entries, setEntries] = useState(seed);
+      const activePath = entries[entries.length - 1]!.path;
+      return <WorkspaceFiles
+        role="policy" entries={entries} appliedEntries={seed} activePath={activePath}
+        errorPaths={new Set()} lang="en" t={t} onChangeTab={vi.fn()} onSelect={vi.fn()}
+        onAdd={() => setEntries([...entries, { ...seed[0]!, path: "new.yaml" }])}
+        onToggleEnabled={vi.fn()} onRename={() => ({ ok: true, path: "x.yaml" })}
+        onDelete={vi.fn()}
+      />;
+    }
+    render(<Harness />);
+    fireEvent.change(screen.getByLabelText(t("filterFiles")), { target: { value: "existing-2" } });
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: t("newFile") }));
+    expect(screen.getByRole("tab", { selected: true })).toHaveTextContent("new.yaml");
+  });
+
   it("supports checkbox toggle, inline rename with duplicate validation, dirty delete confirmation, and filter above 5 files", () => {
     const t = makeT("en");
     const manyEntries: WorkspaceEntry[] = [

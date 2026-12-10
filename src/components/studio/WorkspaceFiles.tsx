@@ -129,7 +129,10 @@ export function WorkspaceFiles({
         <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
           {enabledCount}/{roleEntries.length}
         </span>
-        <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" onClick={onAdd}>
+        <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" onClick={() => {
+          setFilter("");
+          onAdd();
+        }}>
           <FilePlus2 className="size-3" />
           {t("newFile")}
         </Button>
