@@ -65,6 +65,7 @@ const setup = async (
   const showEditor = () => fireEvent.click(views.getByRole("button", { name: /^Edit YAML/ }));
   const results = () => views.getByRole("button", { name: /^Results/ });
   await edit(existing);
+  fireEvent.click(editor.getByTestId("toggle-file-rail"));
   fireEvent.click(editor.getByRole("button", { name: "New file" }));
   await edit(content);
   fireEvent.click(editor.getByRole("button", { name: "Save & run" }));

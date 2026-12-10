@@ -167,6 +167,9 @@ try {
   await evaluate(`Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Clear').click()`);
   await sleep(300);
   assert.ok(await evaluate(`document.querySelector('[data-testid="resource-list"]').innerText.includes("legacy-agent")`), "Clear did not restore resources");
+  assert.ok(await evaluate(`document.querySelector('#studio-map-filters').hidden`), "Advanced map filters should start collapsed");
+  await evaluate(`document.querySelector('[aria-controls="studio-map-filters"]').click()`);
+  assert.ok(await evaluate(`!document.querySelector('#studio-map-filters').hidden`), "Advanced map filters did not open");
   await evaluate(`(() => { const select = document.querySelector('[aria-label="Filter outcome"]'); select.value = 'flagged'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await sleep(300);
   assert.ok(await evaluate(`document.querySelector('[data-testid="resource-list"]').innerText.includes('net-debug')`), "Flagged filter lost a blocked resource");

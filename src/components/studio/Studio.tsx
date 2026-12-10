@@ -1,5 +1,5 @@
 import { ClientOnly } from "@tanstack/react-router";
-import { Check, Play, PanelLeft, PanelLeftClose, PanelLeftOpen, Database, Server, Globe, BarChart3, Boxes, RotateCcw, FolderOpen, Download, Upload, ChevronDown, FileCode2, FilePlus2, Search, ShieldCheck } from "lucide-react";
+import { Check, Play, PanelLeft, PanelLeftClose, PanelLeftOpen, Database, Server, Globe, BarChart3, Boxes, RotateCcw, FolderOpen, Download, Upload, ChevronDown, FileCode2, FilePlus2, Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { workloadIcon } from "@/lib/kyverno/workload-icon";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -129,7 +129,7 @@ export function Studio({ lang, onLang }: Props) {
   const [files, setFiles] = useState<WorkspaceEntry[]>(() => createDefaultWorkspace(INITIAL));
   const [appliedFiles, setAppliedFiles] = useState<WorkspaceEntry[]>(() => createDefaultWorkspace(INITIAL));
   const [activePaths, setActivePaths] = useState<Record<Source, string>>({ ...DEFAULT_PATHS });
-  const [explorerOpen, setExplorerOpen] = useState(true);
+  const [explorerOpen, setExplorerOpen] = useState(false);
   const [evaluation, setEvaluation] = useState<Evaluation | null>(() => {
     const out = safeRun(INITIAL);
     return out.ok ? out.evaluation : null;
@@ -150,6 +150,9 @@ export function Studio({ lang, onLang }: Props) {
   const [group, setGroup] = useState("");
   const [outcomeFilter, setOutcomeFilter] = useState("all");
   const [kindFilter, setKindFilter] = useState("all");
+  const [mapFiltersOpen, setMapFiltersOpen] = useState(false);
+  const [scoreDetailsOpen, setScoreDetailsOpen] = useState(false);
+  const activeMapFilterCount = Number(Boolean(group)) + Number(kindFilter !== "all") + Number(outcomeFilter !== "all");
   const [focusRequest, setFocusRequest] = useState(0);
   const [fitRequest, setFitRequest] = useState(0);
   const [listLimit, setListLimit] = useState(100);
@@ -430,7 +433,7 @@ export function Studio({ lang, onLang }: Props) {
     setFiles(next);
     setActivePaths({ ...DEFAULT_PATHS });
     setDisabledPolicies(empty);
-    setExplorerOpen(true);
+    setExplorerOpen(false);
     cancelPick();
     setReview(null);
     setTab("policy");
@@ -871,15 +874,7 @@ export function Studio({ lang, onLang }: Props) {
                   <span>{t("filesLabel")}</span>
                   <span className="text-[11px] tabular-nums text-muted-foreground">({files.length})</span>
                 </Button>
-                {!explorerOpen && (
-                  <Segmented<Source>
-                    label={t("editorAria")}
-                    value={tab}
-                    onChange={selectEditorTab}
-                    options={SOURCES.map((s) => ({ value: s, label: t(`tab_${s}`) }))}
-                  />
-                )}
-                <div className="contents sm:ml-auto sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-2">
+                <div className="contents sm:ml-auto sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-2 lg:contents">
                   <PolicyLibrary lang={lang} files={files} addExamples={addExamples} />
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -891,9 +886,10 @@ export function Studio({ lang, onLang }: Props) {
                         ref={examplesButton}
                         data-testid="examples-menu"
                         aria-label={t("examples")}
+                        title={t("examples")}
                       >
                         <FilePlus2 className="size-3.5" />
-                        <span>{t("examples")}</span>
+                        <span className="lg:sr-only xl:not-sr-only">{t("examples")}</span>
                         <ChevronDown className="hidden size-3 opacity-70 sm:block" />
                       </Button>
                     </DropdownMenuTrigger>
@@ -952,7 +948,7 @@ export function Studio({ lang, onLang }: Props) {
                       ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  <Button size="sm" className="ml-auto h-11 sm:ml-0 lg:h-8" aria-busy={saving} onClick={() => saveExplicitly(latestFiles.current, true)}>
+                  <Button size="sm" className="ml-auto h-11 sm:ml-0 lg:ml-auto lg:h-8" aria-busy={saving} onClick={() => saveExplicitly(latestFiles.current, true)}>
                     <Play />
                     {t("save")}
                   </Button>
@@ -1007,7 +1003,7 @@ export function Studio({ lang, onLang }: Props) {
                 />
               )}
               {sampleWorkspace && (
-                <p className="border-b bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                <p className="border-b bg-muted/40 px-3 py-1 text-xs leading-5 text-muted-foreground">
                   <strong className="mr-1.5 font-semibold text-foreground">{t("studioSample")}</strong>
                   {t("studioSampleHint")}
                 </p>
@@ -1106,8 +1102,8 @@ export function Studio({ lang, onLang }: Props) {
               <div
                 className={cn(
                   "grid grid-cols-1",
-                  explorerOpen ? "md:grid-cols-[208px_minmax(0,1fr)]" : "md:grid-cols-1",
-                  "lg:h-[calc(100vh-9.5rem)] lg:min-h-[460px]",
+                  explorerOpen ? "md:grid-cols-[clamp(9.5rem,30%,12rem)_minmax(0,1fr)]" : "md:grid-cols-1",
+                  "lg:h-[calc(100dvh-7.5rem)] lg:min-h-[460px]",
                 )}
               >
                 {explorerOpen && (
@@ -1143,6 +1139,16 @@ export function Studio({ lang, onLang }: Props) {
                   />
                 )}
                 <div className="flex min-h-0 min-w-0 flex-col">
+                  {!explorerOpen && (
+                    <div className="border-b px-2 py-1">
+                      <Segmented<Source>
+                        label={t("editorAria")}
+                        value={tab}
+                        onChange={selectEditorTab}
+                        options={SOURCES.map((s) => ({ value: s, label: t(`tab_${s}`) }))}
+                      />
+                    </div>
+                  )}
                   <div className="flex items-center gap-2 border-b bg-muted/40 px-3 py-1.5 text-xs">
                     <p
                       className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground"
@@ -1181,7 +1187,7 @@ export function Studio({ lang, onLang }: Props) {
                   {tab === "resources" && (
                     <p className="border-b bg-muted/30 px-3 py-1 text-[11px] text-muted-foreground">{t("secretNote")}</p>
                   )}
-                  <div className="h-[400px] min-h-0 flex-1 md:h-[460px] lg:h-auto lg:min-h-[380px]">
+                  <div className="h-[clamp(25rem,62dvh,42rem)] min-h-0 flex-1 lg:h-auto lg:min-h-[380px]">
                     {activeFile ? (
                       <ClientOnly fallback={null}>
                         <Suspense
@@ -1220,32 +1226,43 @@ export function Studio({ lang, onLang }: Props) {
         <section
           id="studio-results"
           aria-label={t("studioResults")}
-          className={cn("min-w-0 space-y-4", mobilePane === "editor" && "hidden lg:block")}
+          className={cn("min-w-0 space-y-2.5", mobilePane === "editor" && "hidden lg:block")}
         >
           <section
-            className="rounded-lg border bg-card px-4 py-3.5 shadow-[0_1px_2px_oklch(0.24_0.035_258/0.04)]"
+            className="rounded-lg border bg-card px-3 py-2 shadow-[0_1px_2px_oklch(0.24_0.035_258/0.04)]"
             data-testid="score"
           >
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex items-baseline gap-2.5">
-                <p className={cn("text-3xl font-semibold leading-none tabular-nums tracking-tight", scoreTone)} data-testid="score-value">
+                <p className={cn("text-xl font-semibold leading-none tabular-nums tracking-tight", scoreTone)} data-testid="score-value">
                   {score?.value ?? "–"}
                   <span className="text-sm font-medium text-muted-foreground">/100</span>
                 </p>
                 <p className="text-xs font-medium text-muted-foreground">{t("score")}</p>
               </div>
-              <p className="text-xs tabular-nums text-muted-foreground">
-                {scoreScopeLabel(t, score)}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs tabular-nums text-muted-foreground">{scoreScopeLabel(t, score)}</p>
+                {(score?.blocked ?? 0) > 0 && (
+                  <span className="text-xs font-medium text-block-ink">
+                    {t("studioBlocked").replace("{n}", String(score?.blocked ?? 0))}
+                  </span>
+                )}
+                <Button type="button" variant="ghost" size="sm" className="h-9 gap-1 px-2 text-xs lg:h-7"
+                  aria-expanded={scoreDetailsOpen} aria-controls="studio-score-breakdown"
+                  onClick={() => setScoreDetailsOpen((open) => !open)}>
+                  {lang === "vi" ? "Chi tiết điểm" : "Score details"}
+                  <ChevronDown className={cn("size-3.5", scoreDetailsOpen && "rotate-180")} aria-hidden />
+                </Button>
+              </div>
             </div>
-            <div className="mt-2.5 flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
+            <div className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
               {score &&
                 OUTCOMES.map((o) => {
                   const n = resources.filter((r) => r.outcome === o).length;
                   return n ? <span key={o} className={BAR[o]} style={{ width: `${(100 * n) / score.total}%` }} /> : null;
                 })}
             </div>
-            <ul className="mt-2.5 flex flex-wrap gap-1.5">
+            <ul id="studio-score-breakdown" hidden={!scoreDetailsOpen} className={cn("mt-2 flex-wrap gap-1.5", scoreDetailsOpen ? "flex" : "hidden")}>
               {OUTCOMES.map((o) => {
                 const n = resources.filter((r) => r.outcome === o).length;
                 const active = outcomeFilter === o;
@@ -1290,23 +1307,26 @@ export function Studio({ lang, onLang }: Props) {
             }
           >
             <div className="flex flex-wrap items-center gap-2 border-b bg-muted/25 px-3.5 py-2 text-xs">
-              <div className="relative min-w-[180px] flex-1">
+              <div className="relative min-w-28 flex-1">
                 <Search
                   className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
                   aria-hidden
                 />
                 <input
-                  className="h-8 w-full rounded-md border bg-background pr-2.5 pl-8 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-10 w-full rounded-md border bg-background pr-2.5 pl-8 text-xs lg:h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   value={query}
                   onChange={(e) => { setQuery(e.target.value); setListLimit(100); }}
                   placeholder={lang === "vi" ? "Tìm tên, namespace, node, image..." : "Search name, namespace, node, image..."}
                   aria-label={lang === "vi" ? "Tìm tài nguyên" : "Search resources"}
                 />
               </div>
-              <select aria-label={lang === "vi" ? "Nhóm theo" : "Group by"} className="h-8 rounded-md border bg-background px-2 text-xs" value={groupBy} onChange={(e) => { setGroupBy(e.target.value as "namespace" | "node"); setGroup(""); }}><option value="namespace">Namespace</option><option value="node">Node</option></select>
-              <select aria-label={lang === "vi" ? "Lọc nhóm" : "Filter group"} className="h-8 max-w-[160px] rounded-md border bg-background px-2 text-xs" value={group} onChange={(e) => { setGroup(e.target.value); setListLimit(100); }}><option value="">{lang === "vi" ? "Tất cả nhóm" : "All groups"}</option>{groups.map((g) => <option key={g || "cluster"} value={g}>{groupLabel(g)}</option>)}</select>
-              <select aria-label={lang === "vi" ? "Lọc loại" : "Filter kind"} className="h-8 rounded-md border bg-background px-2 text-xs" value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}><option value="all">{lang === "vi" ? "Mọi loại" : "All kinds"}</option>{kinds.map((kind) => <option key={kind} value={kind}>{kind}</option>)}</select>
-              <select aria-label={lang === "vi" ? "Lọc trạng thái" : "Filter outcome"} className="h-8 rounded-md border bg-background px-2 text-xs" value={outcomeFilter} onChange={(e) => setOutcomeFilter(e.target.value)}><option value="all">{lang === "vi" ? "Mọi trạng thái" : "All outcomes"}</option><option value="flagged">{lang === "vi" ? "Cần chú ý" : "Flagged"}</option>{OUTCOMES.map((o) => <option key={o} value={o}>{t(OUTCOME_META[o].label)}</option>)}</select>
+              <Button type="button" variant="outline" size="sm" className="h-10 shrink-0 gap-1.5 px-2 text-xs lg:h-8"
+                aria-expanded={mapFiltersOpen} aria-controls="studio-map-filters"
+                onClick={() => setMapFiltersOpen((open) => !open)}>
+                <SlidersHorizontal className="size-3.5" aria-hidden />
+                {lang === "vi" ? "Bộ lọc" : "Filters"}
+                {activeMapFilterCount > 0 && <span className="tabular-nums">({activeMapFilterCount})</span>}
+              </Button>
               <output aria-atomic="true" className="tabular-nums text-muted-foreground">
                 <span aria-hidden="true">{filtered.length}/{resources.length}</span>
                 <span className="sr-only">
@@ -1325,9 +1345,16 @@ export function Studio({ lang, onLang }: Props) {
                 </button>
               )}
             </div>
+            <div id="studio-map-filters" hidden={!mapFiltersOpen}
+              className={cn("flex-wrap items-center gap-2 border-b bg-muted/25 px-3 py-2 text-xs", mapFiltersOpen ? "flex" : "hidden")}>
+              <select aria-label={lang === "vi" ? "Nhóm theo" : "Group by"} className="h-8 rounded-md border bg-background px-2 text-xs" value={groupBy} onChange={(e) => { setGroupBy(e.target.value as "namespace" | "node"); setGroup(""); }}><option value="namespace">Namespace</option><option value="node">Node</option></select>
+              <select aria-label={lang === "vi" ? "Lọc nhóm" : "Filter group"} className="h-8 max-w-[160px] rounded-md border bg-background px-2 text-xs" value={group} onChange={(e) => { setGroup(e.target.value); setListLimit(100); }}><option value="">{lang === "vi" ? "Tất cả nhóm" : "All groups"}</option>{groups.map((g) => <option key={g || "cluster"} value={g}>{groupLabel(g)}</option>)}</select>
+              <select aria-label={lang === "vi" ? "Lọc loại" : "Filter kind"} className="h-8 rounded-md border bg-background px-2 text-xs" value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}><option value="all">{lang === "vi" ? "Mọi loại" : "All kinds"}</option>{kinds.map((kind) => <option key={kind} value={kind}>{kind}</option>)}</select>
+              <select aria-label={lang === "vi" ? "Lọc trạng thái" : "Filter outcome"} className="h-8 rounded-md border bg-background px-2 text-xs" value={outcomeFilter} onChange={(e) => setOutcomeFilter(e.target.value)}><option value="all">{lang === "vi" ? "Mọi trạng thái" : "All outcomes"}</option><option value="flagged">{lang === "vi" ? "Cần chú ý" : "Flagged"}</option>{OUTCOMES.map((o) => <option key={o} value={o}>{t(OUTCOME_META[o].label)}</option>)}</select>
+            </div>
             {filtered.length === 0 && <p className="border-b px-3.5 py-2 text-xs text-muted-foreground">{lang === "vi" ? "Không có tài nguyên khớp bộ lọc." : "No resources match the current filters."}</p>}
             {filtered.length > 200 && <p className="border-b px-3.5 py-2 text-xs text-muted-foreground">{lang === "vi" ? "Đang gom nhóm để giữ hiệu năng. Bấm nhóm để xem chi tiết." : "Grouped for performance. Select a group to see details."}</p>}
-            <div className="relative h-[320px] bg-scene sm:h-[440px]">
+            <div className="relative h-[clamp(20rem,54dvh,34rem)] bg-scene lg:h-[clamp(27rem,calc(100dvh-12rem),58rem)]">
               <Suspense
                 fallback={
                   <p className="flex h-full items-center justify-center text-sm text-muted-foreground">
