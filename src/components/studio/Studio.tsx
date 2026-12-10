@@ -1,4 +1,6 @@
 import { ClientOnly } from "@tanstack/react-router";
+import { WorkspaceRecovery } from "./WorkspaceRecovery";
+import type { RecoverySnapshot } from "@/lib/workspace-recovery";
 import { ThemePicker } from "./ThemePicker";
 import { Check, Play, PanelLeft, PanelLeftClose, PanelLeftOpen, Database, Server, Globe, BarChart3, Boxes, RotateCcw, FolderOpen, Download, Upload, ChevronDown, FileCode2, FilePlus2, Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { workloadIcon } from "@/lib/kyverno/workload-icon";
@@ -116,6 +118,8 @@ export function Studio({ lang, onLang }: Props) {
   const t = useMemo(() => makeT(lang), [lang]);
   const mainRef = useRef<HTMLElement>(null);
   const runNotes = useRef<HTMLDivElement>(null);
+  const focusRecovery = useRef(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<MobilePane>("editor");
   const [runAnnounced, setRunAnnounced] = useState(false);
   const mobileEditorButton = useRef<HTMLButtonElement>(null);
@@ -425,6 +429,54 @@ export function Studio({ lang, onLang }: Props) {
     if (applyFiles(appliedFiles, next)) setDisabledPolicies(next);
   };
 
+  const recoverySnapshot = useMemo<RecoverySnapshot>(() => ({
+    files, appliedFiles, disabledPolicies: [...disabledPolicies], tab, activePaths,
+  }), [files, appliedFiles, disabledPolicies, tab, activePaths]);
+
+  function restoreWorkspace(snapshot: RecoverySnapshot) {
+    // Restore raw drafts immediately; only the last applied files may generate results.
+    activeSave.current?.abort();
+    activeSave.current = null;
+    const runId = runs.current.begin();
+    clearTemplateNotice();
+    cancelPick();
+    setReview(null);
+    setErrors([]);
+    setEvaluation(null);
+    setSelectedId(null);
+    setRunAnnounced(false);
+    setSaving(false);
+    setReveal(null);
+    setRevealRule(null);
+    setRevealLine(null);
+    setFiles(snapshot.files);
+    setAppliedFiles(snapshot.appliedFiles);
+    setActivePaths(snapshot.activePaths);
+    setTab(snapshot.tab);
+    const disabled = new Set(snapshot.disabledPolicies);
+    setDisabledPolicies(disabled);
+    const compiled = compileWorkspace(snapshot.appliedFiles);
+    const sizeError = checkInputSize(compiled.input);
+    if (sizeError) { setErrors([{ source: "policy", message: sizeError }]); return; }
+    if (!shouldUseWorkerForSave(compiled.input)) {
+      finishRun(snapshot.appliedFiles, compiled, safeRun({
+        ...compiled.input, policy: filterPolicyDocs(compiled.input.policy, disabled),
+      }));
+      return;
+    }
+    const controller = new AbortController();
+    activeSave.current = controller;
+    setSaving(true);
+    void evaluateSaveInWorker({input: compiled.input, disabledPolicies: snapshot.disabledPolicies}, controller.signal).then(out => {
+      if (controller.signal.aborted || !runs.current.isCurrent(runId)) return;
+      finishRun(snapshot.appliedFiles, compiled, out);
+    }).catch(() => {
+      if (!controller.signal.aborted && runs.current.isCurrent(runId)) setErrors([{source: "policy", message: SAVE_WORKER_ERROR}]);
+    }).finally(() => {
+      if (activeSave.current === controller) { activeSave.current = null; setSaving(false); }
+    });
+  }
+
   const resetWorkspace = () => {
     if (dirty && !window.confirm(t("resetConfirm"))) return;
     clearTemplateNotice();
@@ -686,7 +738,9 @@ export function Studio({ lang, onLang }: Props) {
                 <ChevronDown className="size-3 opacity-70" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className="w-56" onCloseAutoFocus={(e) => {
+              if (focusRecovery.current) { e.preventDefault(); focusRecovery.current = false; document.getElementById("workspace-recovery")?.focus(); }
+            }}>
               <DropdownMenuItem onSelect={() => yamlFileInput.current?.click()}>
                 <FileCode2 className="mr-2 size-4" />
                 {t("importYamlFiles")}
@@ -705,6 +759,10 @@ export function Studio({ lang, onLang }: Props) {
                 {t("saveWs")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => { focusRecovery.current = true; setRecoveryOpen(true); }}>
+                <Database className="mr-2 size-4" aria-hidden />
+                {lang === "vi" ? "Khôi phục trong trình duyệt" : "Browser recovery"}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={resetWorkspace}>
                 <RotateCcw className="mr-2 size-4" />
                 {t("resetWs")}
@@ -795,6 +853,8 @@ export function Studio({ lang, onLang }: Props) {
           </div>
         </nav>
       </header>
+      <WorkspaceRecovery lang={lang} snapshot={recoverySnapshot} open={recoveryOpen}
+        setOpen={setRecoveryOpen} onClose={() => { setRecoveryOpen(false); importOpener.current?.focus(); }} onRestore={restoreWorkspace} />
 
       <div className="mx-auto w-full max-w-[1900px]">
         {readingSelection && (
