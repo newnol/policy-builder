@@ -175,6 +175,23 @@ export function insertExamplePolicy(
   return { entries: next, path, added: true };
 }
 
+/** One draft transaction; repeating a template never enables or overwrites an existing file. */
+export function insertExamplePolicies(
+  existing: WorkspaceEntry[],
+  templates: readonly { id: string; yaml: string }[],
+) {
+  let entries = existing;
+  const additions: WorkspaceEntry[] = [];
+  for (const template of templates) {
+    const inserted = insertExamplePolicy(entries, template);
+    if (!inserted.added) continue;
+    const file = inserted.entries.find((entry) => entry.path === inserted.path);
+    if (file) additions.push(file);
+    entries = inserted.entries;
+  }
+  return { entries, additions };
+}
+
 export function updateWorkspaceFileContent(
   entries: readonly WorkspaceEntry[],
   path: string,

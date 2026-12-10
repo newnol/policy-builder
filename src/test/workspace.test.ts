@@ -7,6 +7,7 @@ import {
   deleteWorkspaceFile,
   findFileForResource,
   findFileForRule,
+  insertExamplePolicies,
   insertExamplePolicy,
   isFileDirty,
   isWorkspaceDirty,
@@ -217,4 +218,23 @@ describe("multi-file workspace", () => {
     expect(third.entries).toHaveLength(6);
     expect(third.entries.find((e) => e.path === "examples/verify-images.yaml")?.content).toContain("# custom user edit");
   });
+});
+
+
+it("stages a batch once without replacing paths, re-enabling, or duplicating policy bodies", () => {
+  const existing = [
+    { path: "custom.yaml", content: "a", enabled: false, role: "policy" as const },
+    { path: "examples/b.yaml", content: "user edit", enabled: true, role: "policy" as const },
+  ];
+  const { entries, additions } = insertExamplePolicies(existing, [
+    { id: "already", yaml: "a" },
+    { id: "b", yaml: "b" },
+    { id: "other", yaml: "b" },
+    { id: "c", yaml: "c" },
+  ]);
+  expect(entries.slice(0, 2)).toEqual(existing);
+  expect(entries[0]).toBe(existing[0]);
+  expect(entries[1]).toBe(existing[1]);
+  expect(additions.map((file) => file.path)).toEqual(["examples/b-2.yaml", "examples/c.yaml"]);
+  expect(entries.filter((file) => !additions.includes(file))).toEqual(existing);
 });
