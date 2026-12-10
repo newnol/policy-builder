@@ -51,6 +51,7 @@ import type {
 import { cn } from "@/lib/utils";
 import { ACTION_LABEL, OUTCOME_META, OUTCOMES, Panel, Segmented, STATUS_META, TYPE_LABEL } from "./parts";
 import { WorkspaceFiles } from "./WorkspaceFiles";
+import { EditorFileChooser } from "./EditorFileChooser";
 import { RequireLabelsDemo } from "./RequireLabelsDemo";
 import { PolicyLibrary } from "./PolicyLibrary";
 import { CoverageNote } from "./CoverageNote";
@@ -1150,33 +1151,29 @@ export function Studio({ lang, onLang }: Props) {
                     </div>
                   )}
                   <div className="flex items-center gap-2 border-b bg-muted/40 px-3 py-1.5 text-xs">
-                    <p
-                      className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground"
-                      title={activeFile?.path ?? `${tab}.yaml`}
-                    >
-                      {activeFile?.path ?? `${tab}.yaml`}
-                    </p>
-                    {activeFile && (
-                      <select
-                        aria-label={t("fileRoleLabel")}
-                        value={activeFile.role}
-                        onChange={(e) => {
-                          const nextRole = e.target.value as Source;
-                          const next = setWorkspaceFileRole(latestFiles.current, activeFile.path, nextRole);
-                          setFiles(next);
-                          setTab(nextRole);
-                          setActivePaths((prev) => ({ ...prev, [nextRole]: activeFile.path }));
-                          if (activeFile.enabled && !dirty) applyFiles(next, disabledPolicies);
-                        }}
-                        className="h-6 shrink-0 rounded border bg-background px-1.5 text-[11px] text-foreground"
-                      >
-                        {SOURCES.map((s) => (
-                          <option key={s} value={s}>
-                            {t(`tab_${s}`)}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    {activeFile ? (
+                      <EditorFileChooser path={activeFile.path} files={roleFiles} vi={lang === "vi"} select={selectEditorPath}>
+                        <select
+                          aria-label={t("fileRoleLabel")}
+                          value={activeFile.role}
+                          onChange={(e) => {
+                            const nextRole = e.target.value as Source;
+                            const next = setWorkspaceFileRole(latestFiles.current, activeFile.path, nextRole);
+                            setFiles(next);
+                            setTab(nextRole);
+                            setActivePaths((prev) => ({ ...prev, [nextRole]: activeFile.path }));
+                            if (activeFile.enabled && !dirty) applyFiles(next, disabledPolicies);
+                          }}
+                          className="h-6 shrink-0 rounded border bg-background px-1.5 text-[11px] text-foreground"
+                        >
+                          {SOURCES.map((s) => (
+                            <option key={s} value={s}>
+                              {t(`tab_${s}`)}
+                            </option>
+                          ))}
+                        </select>
+                      </EditorFileChooser>
+                    ) : <span className="flex-1 font-mono">{tab}.yaml</span>}
                     <p
                       data-testid="save-state"
                       className={cn("shrink-0 text-[11px] font-medium", saving || dirty ? "text-audit-ink" : "text-allow")}

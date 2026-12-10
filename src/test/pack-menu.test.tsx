@@ -159,6 +159,8 @@ describe("template menu draft workflow", () => {
     await addPack();
     // Move the base policy into the Resources drafts, then delete the saved
     // resource fixture from drafts. Neither file control should replace the last run.
+    fireEvent.click(screen.getByRole("button", { name: /^Switch file:/ }));
+    fireEvent.click(screen.getByText("File settings"));
     fireEvent.change(screen.getByRole("combobox", { name: "File type" }), {
       target: { value: "resources" },
     });

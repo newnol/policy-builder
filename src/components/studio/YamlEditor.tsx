@@ -12,6 +12,8 @@ import {
 } from "@/lib/kyverno/resource-location";
 import type { ResourceResult } from "@/lib/kyverno/types";
 
+import { celInk } from "./editor-cel-ink";
+
 const theme = EditorView.theme({
   "&": {
     height: "100%",
@@ -83,6 +85,7 @@ export default function YamlEditor({
       yaml(),
       theme,
       yamlInk,
+      celInk,
       EditorView.contentAttributes.of({ "aria-label": label }),
       Prec.highest(
         keymap.of([
