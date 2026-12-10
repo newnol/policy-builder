@@ -22,7 +22,11 @@ it("warns only with unapplied drafts and clears the guard after Save & run and a
     render(<Studio lang="en" onLang={() => {}} />);
   });
   const panel = within(screen.getByRole("region", { name: "Edit YAML" }));
-  const add = () => fireEvent.click(panel.getByRole("button", { name: "New file" }));
+  const add = () => {
+    const files = panel.getByTestId("toggle-file-rail");
+    if (files.getAttribute("aria-expanded") === "false") fireEvent.click(files);
+    fireEvent.click(panel.getByRole("button", { name: "New file" }));
+  };
   const reset = () => {
     fireEvent.keyDown(screen.getByTestId("workspace-menu"), { key: "ArrowDown" });
     fireEvent.click(screen.getByRole("menuitem", { name: "Reset to defaults" }));
