@@ -10,7 +10,7 @@ Policy Builder helps engineers author, test, and understand how Kubernetes polic
 
 Three architectural pillars differentiate the project:
 
-1. **Zero-trust privacy by design:** Manifests and policies stay in browser memory; secrets' `data` values are never rendered or transmitted, enforced by automated Chromium network-exfiltration tests in CI.
+1. **Zero-trust privacy by design:** Manifests and policies stay in browser memory by default; users may opt into local draft recovery; secrets' `data` values are never rendered or transmitted, enforced by automated Chromium network-exfiltration tests in CI.
 2. **Spatial impact + direct YAML traceability:** A 2D map coupled with searchable tables and line-accurate editor jumps makes blocked, mutated, and generated resources legible at a glance.
 3. **Honest simulation semantics:** Unsupported policy features never silently pass — every rule gap surfaces explicitly as an unsimulated error with an incomplete-evaluation banner.
 
@@ -77,7 +77,7 @@ A simulated outcome is not an observed event or proof of a live cluster's state.
 - **Map performance (`#15`):** Benchmark 100 / 500 / 1,000-resource fixtures in Chromium, measuring frame time and interaction latency before tuning SVG rendering or labels.
 - **End-to-end UX & a11y audit (`#2`):** Walk desktop, narrow mobile (`390px`), screen-reader, and keyboard-only journeys; file and resolve contrast, focus-trap, or announcement gaps.
 - **Strict TypeScript CI gate:** Resolve the remaining pre-existing type errors in `resource-location.ts`, `workload-icon.ts`, and `cluster-layout.test.ts` so `bunx tsc --noEmit` passes cleanly in CI with 0 errors.
-- **Opt-in local draft recovery:** Keep in-memory ephemerality as the strict privacy default (`docs/local-data.md`), while offering an explicit user-enabled toggle for IndexedDB draft persistence (and optional File System Access API local directory sync on supported Chromium browsers) with a one-click wipe.
+- **Opt-in local draft recovery:** Shipped opt-in IndexedDB recovery with explicit restore and delete; see [local data](local-data.md). Local directory sync remains a separate idea.
 
 **Acceptance:** Editing YAML in a 500-resource workspace maintains responsive keystrokes; benchmark methodology and metrics are documented; strict `tsc` runs in CI with zero errors; persistence remains opt-in only.
 
