@@ -826,7 +826,7 @@ function policyUnitsForDoc(doc: Obj, attachments: Obj[] = []): { units: Unit[]; 
     const actions = bindingActions(b);
     return actions.length ? actions.map(a => unitFromCelPolicy(doc, b, a)) : [unitFromCelPolicy(doc, b)];
   });
-  else if (CEL_KINDS.includes(kind)) mine = [unitFromCelPolicy(doc)];
+  else if (api === "policies.kyverno.io/v1" && CEL_KINDS.includes(kind)) mine = [unitFromCelPolicy(doc)];
   else return null;
   return {
     units: mine,
