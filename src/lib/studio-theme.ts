@@ -1,4 +1,12 @@
-export const studioThemes = ["system", "slate", "midnight", "graphite", "high-contrast"] as const;
+export const studioThemes = [
+  "system",
+  "slate",
+  "midnight",
+  "graphite",
+  "github-dark",
+  "high-contrast",
+  "custom",
+] as const;
 export type StudioTheme = (typeof studioThemes)[number];
 export const themeStorageKey = "policy-builder.appearance";
 
