@@ -185,3 +185,19 @@ it("lets keyboard activation enter a non-final template's preview without tabbin
   await waitFor(() => expect(popup.getByRole("heading", { name: /Block :latest/ })).toHaveFocus());
   expect(popup.getByRole("button", { name: "Add to draft" })).toBeDisabled();
 });
+
+it("colors the actual host namespaces preview without changing visible YAML text", () => {
+  render(<PolicyLibrary lang="en" files={[]} addExamples={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Policy library" }));
+  const popup = within(screen.getByRole("dialog"));
+  fireEvent.change(popup.getByRole("combobox"), { target: { value: "pss-baseline" } });
+  fireEvent.focus(popup.getByRole("button", { name: "disallow host namespaces" }));
+  const code = popup.getByLabelText("YAML preview");
+  expect(code.textContent).toContain("(!variables.hostNetwork || 'control:hostNetwork' in");
+  expect(
+    Array.from(code.querySelectorAll("[data-syntax=operator]"), (node) => node.textContent),
+  ).toContain("||");
+  expect(
+    Array.from(code.querySelectorAll("[data-syntax=string]"), (node) => node.textContent),
+  ).toContain("'control:hostNetwork'");
+});

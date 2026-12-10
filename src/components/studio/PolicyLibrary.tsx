@@ -16,6 +16,7 @@ import { LibrarySamplePods } from "./LibrarySamplePods";
 import { PolicyLibraryFlow } from "./PolicyLibraryFlow";
 import { policyReference } from "@/lib/kyverno/library-references";
 import { policyPreview } from "@/lib/kyverno/library-preview";
+import { highlightPolicyYaml } from "@/lib/kyverno/library-syntax";
 
 const sectionName = { validations: "spec.validations", rules: "spec.rules", source: "YAML" };
 type Sample = (typeof libraryGroups)[number]["items"][number];
@@ -48,6 +49,7 @@ export function PolicyLibrary({
   const item = group.items.find((i) => sampleKey(i) === previewKey) ?? group.items[0]!;
   const itemKey = sampleKey(item);
   const snippet = useMemo(() => policyPreview(item.yaml), [item.yaml]);
+  const highlighted = useMemo(() => highlightPolicyYaml(snippet.text), [snippet.text]);
   const graph = useMemo(() => summarizePolicy(item.yaml), [item.yaml]);
   const existing = useMemo(
     () => new Set(files.filter((f) => f.role === "policy").map((f) => f.content.trim())),
@@ -258,7 +260,13 @@ export function PolicyLibrary({
                 aria-label={tx("YAML preview", "Xem trước YAML")}
                 className="max-w-full overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-[1.125rem]"
               >
-                <code>{snippet.text}</code>
+                <code className="policy-code">
+                  {highlighted.map(({ offset, text, syntax }) => (
+                    <span key={offset} data-syntax={syntax}>
+                      {text}
+                    </span>
+                  ))}
+                </code>
               </pre>
             </div>
             <div>
