@@ -153,6 +153,65 @@ describe("ClusterMap tiles", () => {
 });
 
 describe("ClusterMap dialog", () => {
+  it("explains the actual Enforce failure rather than an earlier Audit failure and flags incomplete coverage", () => {
+    renderMap({ resources: [resource("Pod", "test", "demo", "blocked", [
+      rule("audit-first", "report-tag", "Audit", "fail"),
+      rule("enforce-next", "reject-tag", "Enforce", "fail"),
+      rule("unknown-yet", "cannot-check", "Enforce", "error"),
+    ], { unevaluated: 1 })] });
+    fireEvent.click(tile(/Pod test/));
+
+    const explanation = within(screen.getByRole("region", { name: "Explain result" }));
+    expect(explanation.getByText("Applied simulation run")).toBeInTheDocument();
+    expect(explanation.getByText("An Enforce violation would block this Pod.")).toBeInTheDocument();
+    expect(explanation.getByText("enforce-next / reject-tag")).toBeInTheDocument();
+    expect(explanation.getByText(/reject-tag message/)).toBeInTheDocument();
+    expect(explanation.getByText("Rules not simulated: 1.")).toBeInTheDocument();
+    expect(explanation.queryByText(/audit-first|unknown-yet/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["audited", "Audit", "fail", /Audit violation.*not blocked/],
+    ["warned", "Warn", "fail", /Warn violation.*not block/],
+    ["unknown", "Enforce", "error", /could not determine a complete result/],
+    ["unmatched", null, "skipped", /No rule was applied to this Pod/],
+  ] as const)("describes %s with its existing evidence only", (outcome, action, status, summary) => {
+    const known = { ...rule("the-policy", "the-rule", action, status), changes: ["PRIVATE"] };
+    renderMap({ resources: [resource("Pod", "test", "demo", outcome, [known], {
+      unevaluated: status === "error" ? 1 : 0,
+    })] });
+    fireEvent.click(tile(/Pod test/));
+
+    const explanation = within(screen.getByRole("region", { name: "Explain result" }));
+    expect(explanation.getByText(summary)).toBeInTheDocument();
+    expect(explanation.getByText("the-policy / the-rule")).toBeInTheDocument();
+    expect(explanation.getByText(/the-rule message/)).toBeInTheDocument();
+    expect(explanation.queryByText(/PRIVATE/)).not.toBeInTheDocument();
+  });
+
+  it("prefers a recorded mutation over a passing rule for a compliant Pod", () => {
+    renderMap({ resources: [resource("Pod", "test", "demo", "passed", [
+      rule("passing-policy", "check", "Enforce", "pass"),
+      { ...rule("mutation-policy", "add", null, "mutated", "mutate"), changes: ["PRIVATE"] },
+    ])] });
+    fireEvent.click(tile(/Pod test/));
+
+    const explanation = within(screen.getByRole("region", { name: "Explain result" }));
+    expect(explanation.getByText("mutation-policy / add")).toBeInTheDocument();
+    expect(explanation.getByText(/add message/)).toBeInTheDocument();
+    expect(explanation.queryByText(/passing-policy|PRIVATE/)).not.toBeInTheDocument();
+  });
+
+  it("localizes the explanation and does not guess why a rule failed without a reason", () => {
+    const noMessage = { ...rule("guessed-cause", "some-rule", "Enforce", "fail"), message: { en: "", vi: "" } };
+    renderMap({ lang: "vi", resources: [resource("Pod", "test", "demo", "blocked", [noMessage])] });
+    fireEvent.click(tile(/Pod test/));
+
+    const explanation = within(screen.getByRole("region", { name: "Giải thích kết quả" }));
+    expect(explanation.getByText("Một vi phạm Enforce sẽ chặn Pod này.")).toBeInTheDocument();
+    expect(explanation.getByText(/không có lý do chi tiết/)).toBeInTheDocument();
+  });
+
   it("lists failing and mutated policies and hides passing ones behind a count button", () => {
     renderMap();
     fireEvent.click(tile(/Pod web/));
@@ -242,6 +301,9 @@ describe("ClusterMap policy filter", () => {
     const dialog = screen.getByRole("dialog", { name: "web" });
     expect(within(dialog).getByText("Compliant")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /no-latest/ })).not.toBeInTheDocument();
+    const explanation = within(within(dialog).getByRole("region", { name: "Explain result" }));
+    expect(explanation.getByText(/No violation was found/)).toBeInTheDocument();
+    expect(explanation.queryByText(/no-latest/)).not.toBeInTheDocument();
   });
 
   it("says the policy matches nothing when no resource matches it", () => {
