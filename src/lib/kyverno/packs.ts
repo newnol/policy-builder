@@ -29,8 +29,8 @@ export const TEMPLATE_PACKS: TemplatePack[] = [
     id: "pss-baseline",
     title: { en: "PSS Baseline", vi: "PSS Cơ bản (Baseline)" },
     desc: {
-      en: "12 policies and two example Pods. Some violations need exception data and show Not simulated.",
-      vi: "12 policy và hai Pod mẫu. Một số vi phạm cần dữ liệu ngoại lệ nên sẽ hiện Chưa mô phỏng.",
+      en: "Violation fixtures: 4/12 reported as Audit findings; 8 Not simulated. Includes two example Pods.",
+      vi: "Ca mẫu vi phạm: phát hiện 4/12 (Audit); 8 ca chưa mô phỏng. Kèm hai Pod mẫu.",
     },
     source: { url: `${upstream}/pod-security-vpol/baseline`, commit: COMMIT },
     files: baseline,
@@ -40,8 +40,8 @@ export const TEMPLATE_PACKS: TemplatePack[] = [
     id: "pss-restricted",
     title: { en: "PSS Restricted", vi: "PSS Hạn chế (Restricted)" },
     desc: {
-      en: "Baseline plus 7 stricter policies and example Pods. Some violations show Not simulated.",
-      vi: "Gồm Baseline, thêm 7 policy chặt hơn và các Pod mẫu. Một số vi phạm sẽ hiện Chưa mô phỏng.",
+      en: "Violation fixtures: 8/19 reported as Audit findings; 11 Not simulated. Includes Baseline.",
+      vi: "Ca mẫu vi phạm: phát hiện 8/19 (Audit); 11 ca chưa mô phỏng. Đã tính cả Baseline.",
     },
     source: { url: `${upstream}/pod-security-vpol`, commit: COMMIT },
     files: [...baseline, ...filesFor("pss-restricted")],
@@ -51,8 +51,8 @@ export const TEMPLATE_PACKS: TemplatePack[] = [
     id: "best-practices",
     title: { en: "Best Practices", vi: "Thực hành tốt (Best Practices)" },
     desc: {
-      en: "15 policies and two example Pods. In the bundled violation cases, exception lookups are not simulated; Unknown does not mean allowed.",
-      vi: "15 policy và hai Pod mẫu. Các ca vi phạm mẫu cần tra ngoại lệ chưa được mô phỏng; Không rõ không phải là đạt.",
+      en: "Violation fixtures: 0/15 reported as Audit findings; 15 Not simulated. Use this pack to read policies, not to verify admission.",
+      vi: "Ca mẫu vi phạm: phát hiện 0/15 (Audit); 15 ca chưa mô phỏng. Dùng gói này để đọc policy, không dùng để xác nhận Pod được phép chạy.",
     },
     source: { url: `${upstream}/best-practices-vpol`, commit: COMMIT },
     files: filesFor("best-practices"),
