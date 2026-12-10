@@ -47,6 +47,18 @@ function tokenAt(source: string, at: number): { length: number; syntax?: Syntax 
   return { length: 1, syntax: "!<>+*?%/=:-".includes(char) ? "operator" : undefined };
 }
 
+/** Source offsets for presentation only; never evaluates or rewrites CEL. */
+export function editorCelTokens(source: string) {
+  const ranges: { from: number; to: number; syntax: Syntax | "variable" }[] = [];
+  for (let at = 0; at < source.length;) {
+    const token = tokenAt(source, at);
+    const syntax = token.syntax ?? (/[A-Za-z_]/.test(source.charAt(at)) ? "variable" : undefined);
+    if (syntax) ranges.push({ from: at, to: at + token.length, syntax });
+    at += token.length;
+  }
+  return ranges;
+}
+
 function celRanges(raw: string, from: number, to: number, ranges: Range[]) {
   const snippet = raw.slice(from, to);
   for (let at = 0; at < snippet.length;) {
