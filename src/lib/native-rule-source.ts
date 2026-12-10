@@ -2,7 +2,7 @@ import { LineCounter, isMap, isScalar, isSeq, parseAllDocuments, type YAMLMap } 
 import { bindingSpec, isBinding, isNativePolicy } from "./kyverno/admission-attachments";
 import { isObj } from "./kyverno/pattern";
 import type { RuleIdentity } from "./kyverno/resource-location";
-import type { Obj } from "./kyverno/types";
+import type { Obj, RuleResult } from "./kyverno/types";
 import type { WorkspaceEntry } from "./workspace";
 
 type Location = { path: string; line: number };
@@ -12,7 +12,7 @@ type NativeSource = {
 };
 type ParsedDocument = ReturnType<typeof parseAllDocuments>[number];
 type InputNode = { object: unknown; node: YAMLMap | null };
-type SavedDocument = { entry: WorkspaceEntry; object: Obj; kind: string; name: string; line?: number };
+type SavedDocument = { entry: WorkspaceEntry; object: Obj; kind: string; name: string; line: number | undefined; expressionLine: number | undefined };
 
 const noCandidate: NativeSource = { status: "other-policy", location: null };
 const unavailable: NativeSource = { status: "unavailable", location: null };
@@ -25,6 +25,16 @@ function validationLine(node: YAMLMap | null, lines: LineCounter): number | unde
     ? spec.items.find(({ key }) => isScalar(key) && key.value === "validations")
     : undefined;
   const offset = isScalar(field?.key) ? field.key.range?.[0] : node.range?.[0];
+  return offset === undefined ? undefined : lines.linePos(offset).line;
+}
+
+function singleExpressionLine(node: YAMLMap | null, lines: LineCounter): number | undefined {
+  const spec = node?.get("spec", true);
+  const validations = isMap(spec) ? spec.get("validations", true) : null;
+  if (!isSeq(validations) || validations.items.length !== 1 || !isMap(validations.items[0])) return undefined;
+  const expression = validations.items[0].items.find(({ key }) => isScalar(key) && key.value === "expression");
+  if (!isScalar(expression?.key) || !isScalar(expression.value) || typeof expression.value.value !== "string") return undefined;
+  const offset = expression.key.range?.[0];
   return offset === undefined ? undefined : lines.linePos(offset).line;
 }
 
@@ -65,8 +75,9 @@ function describeNode(
   const native = isNativePolicy(object);
   if (!rawName && (native || isBinding(object))) return [];
   const line = native ? validationLine(node, lines) : undefined;
+  const expressionLine = native || isKyvernoCelPolicy(object) ? singleExpressionLine(node, lines) : undefined;
   // Classic and Kyverno CEL results use the display fallback; native identities do not.
-  return [{ entry, object, kind, name: rawName || "policy", ...(line === undefined ? {} : { line }) }];
+  return [{ entry, object, kind, name: rawName || "policy", line, expressionLine }];
 }
 
 function savedDocuments(
@@ -123,6 +134,52 @@ function findParents(
   return policies.filter(({ object }) => isNativePolicy(object));
 }
 
+function isKyvernoCelPolicy(object: Obj): boolean {
+  return object["apiVersion"] === "policies.kyverno.io/v1" &&
+    (object["kind"] === "ValidatingPolicy" || object["kind"] === "NamespacedValidatingPolicy");
+}
+
+/** A pass/fail result does not identify an individual CEL expression when a policy has several. */
+export function findSavedEvidenceRuleSource(
+  applied: readonly WorkspaceEntry[],
+  drafts: readonly WorkspaceEntry[],
+  disabled: ReadonlySet<string>,
+  rule: Pick<RuleResult, "policy" | "rule" | "type" | "status">,
+): Location | null {
+  if (rule.type !== "validate" || (rule.status !== "pass" && rule.status !== "fail")) return null;
+  try {
+    const documents = savedDocuments(applied, disabled);
+    const candidates = documents.filter(({ entry, name }) => entry.role === "policy" && name === rule.policy);
+    const [candidate] = candidates;
+    if (candidates.length !== 1 || !candidate?.expressionLine || !stillSaved(candidate.entry, drafts)) return null;
+    if (isNativePolicy(candidate.object)) {
+      return findNativeSource(documents, drafts, rule, true).location;
+    }
+    if (!isKyvernoCelPolicy(candidate.object) || rawDocumentName(candidate.object) !== rule.policy || rule.rule !== rule.policy) return null;
+    return { path: candidate.entry.path, line: candidate.expressionLine };
+  } catch {
+    return null;
+  }
+}
+
+function findNativeSource(
+  documents: readonly SavedDocument[],
+  drafts: readonly WorkspaceEntry[],
+  rule: RuleIdentity,
+  exactExpression: boolean,
+): NativeSource {
+  const bindings = documents.filter((doc) => isMatchingBinding(doc, rule));
+  // A classic rule with the same policy name can still have a different pair.
+  if (!bindings.length) return noCandidate;
+  const binding = bindings[0];
+  const parents = findParents(documents, rule);
+  const [parent] = parents;
+  const line = exactExpression ? parent?.expressionLine : parent?.line;
+  if (bindings.length !== 1 || parents.length !== 1 || !binding || !parent || !line ||
+      !stillSaved(parent.entry, drafts) || !stillSaved(binding.entry, drafts)) return unavailable;
+  return { status: "exact", location: { path: parent.entry.path, line } };
+}
+
 /** Locate the saved native policy's validations, not a guessed rule named after its binding. */
 export function findSavedNativeRuleSource(
   applied: readonly WorkspaceEntry[],
@@ -131,16 +188,7 @@ export function findSavedNativeRuleSource(
   rule: RuleIdentity,
 ): NativeSource {
   try {
-    const documents = savedDocuments(applied, disabled);
-    const bindings = documents.filter((doc) => isMatchingBinding(doc, rule));
-    // A classic rule with the same policy name can still have a different pair.
-    if (!bindings.length) return noCandidate;
-    const binding = bindings[0];
-    const parents = findParents(documents, rule);
-    const [parent] = parents;
-    if (bindings.length !== 1 || parents.length !== 1 || !binding || !parent?.line ||
-        !stillSaved(parent.entry, drafts) || !stillSaved(binding.entry, drafts)) return unavailable;
-    return { status: "exact", location: { path: parent.entry.path, line: parent.line } };
+    return findNativeSource(savedDocuments(applied, disabled), drafts, rule, false);
   } catch {
     return unavailable;
   }

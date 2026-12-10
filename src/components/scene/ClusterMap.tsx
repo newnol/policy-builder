@@ -19,7 +19,11 @@ import { layoutMap, MAP_AGGREGATE_ABOVE, TILE_H, TILE_W, type MapGroup, type Map
 import type { Action, Lang, Outcome, ResourceResult, RuleResult } from "@/lib/kyverno/types";
 import { cn } from "@/lib/utils";
 
-export interface ClusterMapProps {
+type EvidenceSourceActions = {
+  onRevealEvidenceSource?: ((rule: RuleResult) => boolean) | undefined;
+};
+
+export interface ClusterMapProps extends EvidenceSourceActions {
   resources: ResourceResult[];
   revision: number;
   selectedId: string | null;
@@ -448,6 +452,7 @@ function Details({
   onTogglePass,
   onClose,
   onPickPolicy,
+  onRevealEvidenceSource,
   popRef,
   closeRef,
 }: {
@@ -461,7 +466,7 @@ function Details({
   onPickPolicy: (policy: string) => void;
   popRef: RefObject<HTMLDivElement | null>;
   closeRef: RefObject<HTMLButtonElement | null>;
-}) {
+} & EvidenceSourceActions) {
   const o = res.outcome;
   const meta = OUTCOME_META[o];
   const OutcomeIcon = LOOK[o].icon;
@@ -505,7 +510,7 @@ function Details({
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        {res.kind === "Pod" && <PodOutcomeExplanation res={res} lang={lang} />}
+        {res.kind === "Pod" && <PodOutcomeExplanation res={res} lang={lang} onRevealSource={onRevealEvidenceSource} />}
         {sorted.length > 0 ? (
           <table className="w-full border-collapse text-left text-xs">
             <thead>
@@ -571,6 +576,7 @@ export default function ClusterMap({
   revision,
   selectedId,
   onSelect,
+  onRevealEvidenceSource,
   groupBy,
   focusRequest,
   fitRequest,
@@ -975,6 +981,12 @@ export default function ClusterMap({
           onTogglePass={() => setShowPass((v) => !v)}
           onClose={closePopover}
           onPickPolicy={pickPolicy}
+          onRevealEvidenceSource={onRevealEvidenceSource && ((rule) => {
+            if (!onRevealEvidenceSource(rule)) return false;
+            // The editor reveal owns focus; closing this flow must not return it to the tile.
+            setPopoverOpen(false);
+            return true;
+          })}
           popRef={popRef}
           closeRef={closeRef}
         />

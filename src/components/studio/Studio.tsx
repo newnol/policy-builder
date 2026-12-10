@@ -36,7 +36,7 @@ import {
 } from "@/lib/workspace";
 import { parseWorkspace, serializeWorkspace } from "@/lib/workspace-file";
 import { checkInputSize, RunCoordinator } from "@/lib/run-coordinator";
-import { findSavedNativeRuleSource } from "@/lib/native-rule-source";
+import { findSavedEvidenceRuleSource, findSavedNativeRuleSource } from "@/lib/native-rule-source";
 import { evaluateSaveInWorker, SAVE_WORKER_ERROR, shouldUseWorkerForSave } from "@/lib/save-evaluation";
 import { SAMPLE_CONTEXT, SAMPLE_RESOURCES, TEMPLATES } from "@/lib/kyverno/samples";
 import { TEMPLATE_PACKS, insertTemplatePack } from "@/lib/kyverno/packs";
@@ -605,6 +605,20 @@ export function Studio({ lang, onLang }: Props) {
       setRevealLine(null);
       setReveal((previous) => ({ resource, request: (previous?.request ?? 0) + 1 }));
     }
+    return true;
+  };
+
+  const jumpToEvidenceSource = (rule: Parameters<typeof findSavedEvidenceRuleSource>[3]) => {
+    const exact = findSavedEvidenceRuleSource(appliedFiles, latestFiles.current, disabledPolicies, rule);
+    if (!exact) return false;
+    setRuleSourceUnavailable(false);
+    showMobilePane("editor");
+    setTab("policy");
+    setActivePaths((prev) => ({ ...prev, policy: exact.path }));
+    setEditorOpen(true);
+    setReveal(null);
+    setRevealRule(null);
+    setRevealLine((previous) => ({ ...exact, request: (previous?.request ?? 0) + 1, focus: true }));
     return true;
   };
 
@@ -1430,6 +1444,7 @@ export function Studio({ lang, onLang }: Props) {
                   revision={revision}
                   selectedId={selectedId}
                   onSelect={(id) => selectResource(id, false)}
+                  onRevealEvidenceSource={jumpToEvidenceSource}
                   labels={{ outcome: outcomeLabels, clusterScoped: t("clusterScoped") }}
                   lang={lang}
                 />
