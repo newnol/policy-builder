@@ -5,10 +5,29 @@ import { editorCelTokens } from "@/lib/kyverno/library-syntax";
 
 const scalarNames = new Set(["Literal", "QuotedLiteral", "BlockLiteral"]);
 
+// Decode YAML quoting escapes needed by CEL, keeping exact source offsets.
+function celSource(raw: string, quote?: string): { cel: string; offsets?: number[] } {
+  if (!quote) return { cel: raw };
+  const pattern = quote === '"' ? /\\(["\\])/g : /(')'/g;
+  if (raw.search(pattern) < 0) return { cel: raw };
+  const offsets = [0];
+  let start = 0;
+  let cel = "";
+  for (const match of raw.matchAll(pattern)) {
+    for (let i = start; i < match.index; i++) offsets.push(i + 1);
+    cel += raw.slice(start, match.index) + match[1];
+    start = match.index + match[0].length;
+    offsets.push(start);
+  }
+  cel += raw.slice(start);
+  for (let i = start; i < raw.length; i++) offsets.push(i + 1);
+  return { cel, offsets };
+}
+
 export function visibleCelMarks(state: EditorState, from: number, to: number) {
   const marks = [];
   const tree = syntaxTree(state);
-  const spans: { from: number; to: number }[] = [];
+  const spans: { from: number; to: number; quote: string | undefined }[] = [];
   tree.iterate({
     from,
     to,
@@ -27,27 +46,30 @@ export function visibleCelMarks(state: EditorState, from: number, to: number) {
         return;
       let start = node.from,
         end = node.to;
+      let quote: string | undefined;
       if (ref.name === "BlockLiteral") {
         const content = node.getChild("BlockLiteralContent");
         if (!content) return false;
         start = content.from;
         end = content.to;
       } else if (ref.name === "QuotedLiteral") {
-        const quote = state.sliceDoc(start, start + 1);
+        quote = state.sliceDoc(start, start + 1);
         if (end > start + 1 && state.sliceDoc(end - 1, end) === quote) end--;
         start++;
       }
-      spans.push({ from: Math.max(start, from), to: Math.min(end, to) });
+      spans.push({ from: Math.max(start, from), to: Math.min(end, to), quote });
       return false;
     },
   });
   for (const span of spans) {
     if (span.from >= span.to) continue;
-    for (const tok of editorCelTokens(state.sliceDoc(span.from, span.to))) {
+    const raw = state.sliceDoc(span.from, span.to);
+    const { cel, offsets } = celSource(raw, span.quote);
+    for (const tok of editorCelTokens(cel)) {
       marks.push(
         Decoration.mark({ class: "cm-cel-" + tok.syntax }).range(
-          span.from + tok.from,
-          span.from + tok.to,
+          span.from + (offsets?.[tok.from] ?? tok.from),
+          span.from + (offsets?.[tok.to] ?? tok.to),
         ),
       );
     }
@@ -63,7 +85,9 @@ function build(view: EditorView) {
 }
 
 export const celInk = [
-  Prec.high(
+  // Lower-precedence mark sources wrap higher-precedence marks. YAML's
+  // string class must sit outside the CEL token colors, not override them.
+  Prec.highest(
     ViewPlugin.define(
       (view) => ({
         decorations: build(view),

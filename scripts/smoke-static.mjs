@@ -142,6 +142,32 @@ try {
     probe.remove();
     return getComputedStyle(editor).backgroundColor === expected;
   })()`), "Editor did not use the dark code surface token");
+  // The default policy wraps two CEL expressions in YAML quotes. Assert the
+  // color of the visible text node, not its outer mark (YAML could mask it).
+  await evaluate(`(() => {
+    const scroller = document.querySelector(".cm-scroller");
+    scroller.scrollTop = scroller.scrollHeight;
+  })()`);
+  await sleep(200);
+  assert.ok(await evaluate(`(() => {
+    const lines = [...document.querySelectorAll(".cm-line")];
+    const variable = lines.find((line) => line.textContent.includes("expression:") && line.textContent.includes("object.spec.containers"));
+    const validation = lines.find((line) => line.textContent.includes("expression:") && line.textContent.includes("variables.allContainers"));
+    const message = lines.find((line) => line.textContent.includes("Only capabilities from the PSS safe set"));
+    const probe = document.createElement("span");
+    document.body.append(probe);
+    function inkMatches(line, name) {
+      const token = line?.querySelector(".cm-cel-" + name);
+      const leaf = token && document.createTreeWalker(token, NodeFilter.SHOW_TEXT).nextNode();
+      probe.style.color = "var(--syntax-" + name + ")";
+      return !!leaf && getComputedStyle(leaf.parentElement).color === getComputedStyle(probe).color;
+    }
+    const ok = [variable, validation].every((line) => ["variable", "call", "operator"].every((kind) => inkMatches(line, kind)))
+      && inkMatches(validation, "string") && !!message && !message.querySelector('[class*="cm-cel-"]');
+    probe.remove();
+    return ok;
+  })()`), "Quoted CEL was painted as one YAML string or plain message text was retokenized");
+  await evaluate(`document.querySelector(".cm-scroller").scrollTop = 0`);
   await evaluate(`localStorage.removeItem("policy-builder.appearance")`);
   await reloadAndWait();
   assert.equal(await editorSurface(), originalEditorSurface, "System theme did not restore the original editor surface");
