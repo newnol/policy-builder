@@ -19,6 +19,7 @@ import {
   findFileForResource,
   findSavedResourceLocation,
   findFileForRule,
+  insertExamplePolicies,
   insertExamplePolicy,
   isWorkspaceDirty,
   mapLineToFile,
@@ -458,6 +459,11 @@ export function Studio({ lang, onLang }: Props) {
     stageTemplates(entries, example ? [example] : [], example);
   };
 
+  const addExamples = (templates: readonly { id: string; yaml: string }[]) => {
+    const { entries, additions } = insertExamplePolicies(latestFiles.current, templates);
+    stageTemplates(entries, additions, additions.length === 1 ? additions[0] : null);
+  };
+
   const addPack = (pack: TemplatePack) => {
     const { entries, additions } = insertTemplatePack(latestFiles.current, pack);
     stageTemplates(entries, additions);
@@ -874,7 +880,7 @@ export function Studio({ lang, onLang }: Props) {
                   />
                 )}
                 <div className="contents sm:ml-auto sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-2">
-                  <PolicyLibrary lang={lang} files={files} addExample={addExample} addPack={addPack} />
+                  <PolicyLibrary lang={lang} files={files} addExamples={addExamples} />
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button

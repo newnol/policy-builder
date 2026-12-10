@@ -1,19 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  BookOpen,
-  Boxes,
-  Braces,
-  Check,
-  ChevronRight,
-  FileCode2,
-  GitBranch,
-  Layers3,
-  Plus,
-  ScanLine,
-} from "lucide-react";
+import { ArrowDown, ArrowLeft, BookOpen, ChevronRight, Plus } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -23,190 +9,183 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { libraryGroups, policyTail, summarizePolicy } from "@/lib/kyverno/library";
-import type { TemplatePack } from "@/lib/kyverno/samples";
 import type { Lang } from "@/lib/kyverno/types";
 import type { WorkspaceEntry } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
 import { LibrarySamplePods } from "./LibrarySamplePods";
 
-const groupIcons = [BookOpen, Layers3, Boxes, Braces];
+type Sample = (typeof libraryGroups)[number]["items"][number];
+const sampleKey = (sample: Sample) => sample.path ?? sample.id;
+const allSamples = new Map(
+  libraryGroups.flatMap((group) => group.items.map((item) => [sampleKey(item), item] as const)),
+);
+
 export function PolicyLibrary({
   lang,
   files,
-  addExample,
-  addPack,
-}: {
+  addExamples,
+}: Readonly<{
   lang: Lang;
   files: WorkspaceEntry[];
-  addExample: (item: { id: string; yaml: string }) => void;
-  addPack: (pack: TemplatePack) => void;
-}) {
+  addExamples: (samples: readonly Sample[]) => void;
+}>) {
   const tx = (en: string, vi: string) => (lang === "vi" ? vi : en);
-  const [open, setOpen] = useState(false),
-    [groupId, setGroup] = useState("starter");
-  const [chosen, setChosen] = useState(""),
-    [hover, setHover] = useState(""),
-    [detail, setDetail] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [groupId, setGroup] = useState("starter");
+  const [chosen, setChosen] = useState("");
+  const [peekKey, setPeek] = useState("");
+  const [detail, setDetail] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const previewPane = useRef<HTMLElement>(null);
   const detailHeading = useRef<HTMLHeadingElement>(null);
-  const selectedButton = useRef<HTMLButtonElement>(null);
-  const handoff = (target: typeof detailHeading | typeof selectedButton) => {
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const group = libraryGroups.find((g) => g.id === groupId) ?? libraryGroups[0]!;
+  const item = group.items.find((i) => sampleKey(i) === chosen) ?? group.items[0]!;
+  const itemKey = sampleKey(item);
+  const peek = allSamples.get(peekKey) ?? item;
+  const snippet = useMemo(() => policyTail(peek.yaml), [peek.yaml]);
+  const graph = useMemo(() => summarizePolicy(item.yaml), [item.yaml]);
+  const existing = useMemo(
+    () => new Set(files.filter((f) => f.role === "policy").map((f) => f.content.trim())),
+    [files],
+  );
+  const batch = [...selected]
+    .map((key) => allSamples.get(key)!)
+    .filter((sample) => !existing.has(sample.yaml.trim()));
+  const count = batch.length;
+  const title = tx("Policy library", "Thư viện policy");
+
+  const moveFocus = (target: typeof detailHeading | typeof previewButton) => {
     if (window.matchMedia?.("(max-width: 47.999rem)").matches)
       requestAnimationFrame(() => target.current?.focus());
   };
-  const group = libraryGroups.find((g) => g.id === groupId)!;
-  const item = group.items.find((i) => i.id === chosen) ?? group.items[0]!;
-  const peek = group.items.find((i) => i.id === hover) ?? item;
-  const snippet = useMemo(() => policyTail(peek.yaml), [peek.yaml]);
-  const graph = useMemo(() => summarizePolicy(item.yaml), [item.yaml]);
-  const present = files.some((f) => f.role === "policy" && f.content.trim() === item.yaml.trim());
-  const selectGroup = (id: string) => {
-    setGroup(id);
-    setChosen("");
-    setHover("");
+  const close = () => {
+    setOpen(false);
+    setSelected(new Set());
+    setPeek("");
     setDetail(false);
   };
-  const stage = (fn: () => void) => {
-    fn();
-    setOpen(false);
+  const selectGroup = (id: string) => {
+    if (previewPane.current) previewPane.current.scrollTop = 0;
+    setGroup(id);
+    setChosen("");
+    setPeek("");
+    setDetail(false);
   };
-  const title = tx("Policy library", "Thư viện policy");
-  const actionLabel = (mode: string) =>
-    ({
-      Audit: tx("Audit · report a violation", "Audit · ghi nhận vi phạm"),
-      Deny: tx("Deny · reject on violation", "Deny · từ chối nếu vi phạm"),
-      Enforce: tx("Enforce · reject on violation", "Enforce · từ chối nếu vi phạm"),
-      Mutate: tx("Mutate · change resource fields", "Mutate · sửa trường tài nguyên"),
-      Generate: tx("Generate · create related resources", "Generate · tạo tài nguyên liên quan"),
-      VerifyImages: tx(
-        "VerifyImages · request verification (no cryptographic check in this preview)",
-        "VerifyImages · yêu cầu xác minh (bản xem trước không kiểm tra chữ ký số)",
-      ),
-    })[mode] ??
-    (mode || tx("Unspecified", "Chưa xác định"));
-  const action = (mode: string): string =>
-    String(mode).startsWith("VerifyImages · ")
-      ? actionLabel("VerifyImages") +
-        " · " +
-        tx("Declared failure action: ", "Xử lý khi xác minh thất bại: ") +
-        String(mode).slice("VerifyImages · ".length)
-      : actionLabel(mode);
+  const toggle = (sample: Sample, checked: boolean) => {
+    const key = sampleKey(sample);
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (checked) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  };
+  const add = () => {
+    if (!count) return;
+    addExamples(batch);
+    close();
+  };
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        setOpen(value);
-        setHover("");
-        setDetail(false);
-      }}
-    >
+    <Dialog open={open} onOpenChange={(value) => (value ? setOpen(true) : close())}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline" className="h-11 gap-1.5 lg:h-8">
           <BookOpen aria-hidden />
           {title}
         </Button>
       </DialogTrigger>
-      <DialogContent className="flex h-[min(82dvh,42rem)] w-[min(96vw,69rem)] max-w-none flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-none">
+      <DialogContent className="flex h-[min(84dvh,38rem)] w-[min(96vw,58rem)] max-w-none flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-none">
         <header className="shrink-0 border-b px-4 py-4 sm:px-6">
-          <DialogTitle className="flex items-center gap-2">
-            <BookOpen className="size-5 text-primary" aria-hidden />
-            {title}
-          </DialogTitle>
-          <DialogDescription className="mt-1 pr-7 text-xs">
+          <DialogTitle className="pr-8">{title}</DialogTitle>
+          <DialogDescription className="sr-only">
             {tx(
-              "Browse locally. Nothing changes until you add a policy to your draft.",
-              "Xem ngay trên máy. Bản nháp chỉ thay đổi khi bạn chọn thêm policy.",
+              "Select templates to add to the draft without running them.",
+              "Chọn mẫu để thêm vào bản nháp mà không chạy policy.",
             )}
           </DialogDescription>
         </header>
-        <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[minmax(9rem,.7fr)_minmax(12rem,1fr)_minmax(0,1.5fr)] md:grid-rows-1">
-          <nav
-            aria-label={tx("Collections", "Nhóm policy")}
-            className="border-b bg-muted/25 p-2 md:overflow-auto md:border-r md:border-b-0 md:p-3"
-          >
-            <label className="flex items-center gap-2 px-1 text-xs font-medium md:hidden">
-              {tx("Collection", "Nhóm mẫu")}
-              <select
-                value={groupId}
-                onChange={(e) => selectGroup(e.target.value)}
-                className="min-w-0 flex-1 rounded border bg-background p-2"
-              >
-                {libraryGroups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.title[lang]} ({g.items.length})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="hidden md:block">
-              <h3 className="mb-3 px-2 text-xs font-medium text-muted-foreground">
-                {tx("Collections", "Nhóm policy")}
-              </h3>
-              {libraryGroups.map((g, i) => {
-                const Icon = groupIcons[i] ?? Layers3;
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    aria-pressed={g.id === groupId}
-                    onClick={() => selectGroup(g.id)}
-                    className={cn(
-                      "mb-1 flex w-full items-start gap-2 rounded-lg p-2 text-left text-sm hover:bg-muted",
-                      g.id === groupId && "bg-accent text-accent-foreground ring-1 ring-border",
-                    )}
-                  >
-                    <Icon className="mt-0.5 size-4 shrink-0" />
-                    <span className="min-w-0 flex-1">{g.title[lang]}</span>
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                      {g.items.length}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
+
+        <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(16rem,2fr)_minmax(0,3fr)]">
           <section
             aria-label={tx("Templates", "Danh sách mẫu")}
             className={cn(
-              "min-h-0 min-w-0 overflow-y-auto p-3 md:block md:border-r",
-              detail && "hidden",
+              "min-h-0 min-w-0 flex-col md:flex md:border-r",
+              detail ? "hidden" : "flex",
             )}
           >
-            <h3 className="mb-2 px-1 text-xs font-medium text-muted-foreground">
-              {group.title[lang]} · {group.items.length}
-            </h3>
-            {group.items.map((i) => (
-              <button
-                key={i.id}
-                ref={i.id === item.id ? selectedButton : undefined}
-                type="button"
-                aria-pressed={item.id === i.id}
-                onPointerEnter={(e) => {
-                  if (e.pointerType === "mouse") setHover(i.id);
-                }}
-                onPointerLeave={() => setHover("")}
-                onFocus={() => setHover(i.id)}
-                onBlur={() => setHover("")}
-                onClick={() => {
-                  setChosen(i.id);
-                  setHover("");
-                  setDetail(true);
-                  handoff(detailHeading);
-                }}
-                className={cn(
-                  "mb-1 flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted",
-                  item.id === i.id && "bg-primary/10 text-primary",
-                )}
+            <div className="shrink-0 px-4 pt-3 pb-2">
+              <select
+                aria-label={tx("Collection", "Nhóm mẫu")}
+                value={groupId}
+                onChange={(e) => selectGroup(e.target.value)}
+                className="h-11 w-full min-w-0 rounded-md border bg-background px-3 text-sm md:h-9"
               >
-                <FileCode2 className="size-4 shrink-0" />
-                <span className="min-w-0 flex-1 break-words">{i.title[lang]}</span>
-                <ChevronRight className="size-3.5 shrink-0" />
-              </button>
-            ))}
+                {libraryGroups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.title[lang]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <ul key={groupId} className="min-h-0 flex-1 divide-y overflow-y-auto px-4">
+              {group.items.map((row) => {
+                const key = sampleKey(row);
+                const active = key === itemKey;
+                const present = existing.has(row.yaml.trim());
+                return (
+                  <li key={key} className="flex min-w-0 items-stretch gap-1">
+                    <label className="grid min-h-11 w-10 shrink-0 cursor-pointer place-items-center rounded hover:bg-muted has-disabled:cursor-default">
+                      <input
+                        type="checkbox"
+                        aria-label={row.title[lang]}
+                        className="size-4 accent-primary"
+                        checked={present || selected.has(key)}
+                        disabled={present}
+                        onChange={(e) => toggle(row, e.target.checked)}
+                      />
+                    </label>
+                    <button
+                      ref={active ? previewButton : undefined}
+                      type="button"
+                      aria-current={active ? "true" : undefined}
+                      onPointerEnter={(e) => {
+                        if (e.pointerType === "mouse") setPeek(key);
+                      }}
+                      onPointerLeave={() => setPeek("")}
+                      onFocus={() => setPeek(key)}
+                      onBlur={() => setPeek("")}
+                      onClick={() => {
+                        if (previewPane.current) previewPane.current.scrollTop = 0;
+                        setChosen(key);
+                        setPeek("");
+                        setDetail(true);
+                        moveFocus(detailHeading);
+                      }}
+                      className={cn(
+                        "my-0.5 flex min-w-0 flex-1 items-center gap-2 rounded px-2 text-left text-sm hover:bg-muted",
+                        active && "bg-muted font-semibold",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 break-words py-2">{row.title[lang]}</span>
+                      {present && (
+                        <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                          {tx("In draft", "Đã có")}
+                        </span>
+                      )}
+                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </section>
+
           <section
+            ref={previewPane}
             aria-label={tx("Policy preview", "Xem trước policy")}
             className={cn(
-              "min-h-0 min-w-0 overflow-y-auto px-4 py-3 md:block md:px-5",
+              "min-h-0 min-w-0 overflow-y-auto px-4 py-3 md:block md:px-6 md:py-4",
               !detail && "hidden",
             )}
           >
@@ -214,110 +193,118 @@ export function PolicyLibrary({
               type="button"
               onClick={() => {
                 setDetail(false);
-                handoff(selectedButton);
+                moveFocus(previewButton);
               }}
-              className="mb-2 inline-flex items-center gap-1 rounded p-1 text-sm text-primary md:hidden"
+              className="mb-1 inline-flex min-h-11 items-center gap-2 rounded pr-2 text-sm font-medium text-primary md:hidden"
             >
-              <ArrowLeft className="size-4" />
+              <ArrowLeft className="size-4" aria-hidden />
               {tx("Templates", "Danh sách mẫu")}
             </button>
-            <h3 tabIndex={-1} ref={detailHeading} className="break-words text-lg font-semibold">
+            <h3 tabIndex={-1} ref={detailHeading} className="break-words text-base font-semibold">
               {item.title[lang]}
             </h3>
             <div className="my-4">
-              <p className="mb-1 truncate font-mono text-xs text-muted-foreground">
-                YAML · {tx("last two lines", "hai dòng cuối")} · {peek.title[lang]}
+              <p className="mb-1 truncate text-xs text-muted-foreground">
+                {tx("Last two lines", "Hai dòng cuối")}
+                {peek !== item && " · " + peek.title[lang]}
               </p>
               <pre
                 tabIndex={0}
-                className="max-w-full overflow-auto rounded-md border bg-muted px-2 py-2 font-mono text-xs"
+                aria-label={tx("YAML preview", "Xem trước YAML")}
+                className="max-w-full overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs"
               >
                 {snippet.join("\n")}
               </pre>
             </div>
-            <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              <GitBranch className="size-4" />
-              {tx("Policy logic · not a run result", "Logic khai báo · không phải kết quả chạy")}
-            </p>
-            {graph.rules.map((r, n) => (
-              <div key={n} className="mt-4">
-                {graph.rules.length > 1 && (
-                  <p className="mb-1 text-xs font-medium">
-                    {tx("Rule", "Quy tắc")} {n + 1}/{graph.rules.length}
-                  </p>
-                )}
-                {[
-                  [tx("Scope", "Phạm vi"), r.scope],
-                  [
-                    r.checkIsExpression
-                      ? tx("YAML expression (not evaluated)", "Biểu thức YAML (chưa đánh giá)")
-                      : tx("Check / operation", "Kiểm tra / thao tác"),
-                    r.check,
-                  ],
-                  [tx("Configured action", "Hành động khai báo"), action(r.action)],
-                ].map(([label, value], j) => {
-                  const Icon = [ScanLine, Braces, ArrowRight][j]!;
-                  return (
-                    <div key={j}>
-                      {j > 0 && (
-                        <ArrowDown className="ml-4 h-4 w-3 text-muted-foreground" aria-hidden />
-                      )}
-                      <div className="flex items-start gap-2.5 rounded-lg border bg-muted/20 p-2.5">
-                        <Icon className="mt-0.5 size-4 shrink-0 text-primary" />
-                        <div className="min-w-0">
-                          <div className="text-xs text-muted-foreground">{label}</div>
-                          <div className="break-words text-sm">
-                            {value || tx("See YAML", "Xem YAML")}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-            {!graph.rules.length && (
-              <p className="my-3 text-sm">
-                {tx("No rule diagram available.", "Chưa có sơ đồ cho mẫu này.")}
-              </p>
-            )}
-            {graph.rules.some((rule) => rule.qualifiers) && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                {tx(
-                  "Scope lists selected YAML fields, not every requirement. Check match filters and exceptions before using this policy.",
-                  "Phạm vi chỉ tóm tắt các trường trong YAML. Hãy kiểm tra bộ lọc và ngoại lệ trước khi dùng.",
-                )}
-              </p>
-            )}
-            <p className="mt-2 text-xs text-muted-foreground">
-              {tx("Simulation support varies by rule.", "Trình mô phỏng không hỗ trợ mọi quy tắc.")}
-            </p>
-
-            {item.path === "policies/best-practices/require-labels.yaml" && (
-              <LibrarySamplePods lang={lang} />
-            )}
-            <Button size="sm" disabled={present} onClick={() => stage(() => addExample(item))}>
-              {present ? <Check /> : <Plus />}
-              {present
-                ? tx("Already in draft", "Đã có trong bản nháp")
-                : tx("Add policy to draft", "Thêm policy vào bản nháp")}
-            </Button>
-            {group.pack && (
-              <div className="mt-4 border-t pt-3">
-                <p className="mb-2 text-xs text-muted-foreground">{group.pack.desc[lang]}</p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => stage(() => addPack(group.pack!))}
-                >
-                  <Layers3 />
-                  {tx("Add entire pack", "Thêm cả gói")} ({group.items.length})
-                </Button>
-              </div>
-            )}
+            <div className={cn(peek !== item && "md:invisible")}>
+              {graph.rules.length ? (
+                <PolicyFlow key={itemKey} rules={graph.rules} tx={tx} />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {tx("No rule diagram.", "Chưa có sơ đồ.")}
+                </p>
+              )}
+              {item.path === "policies/best-practices/require-labels.yaml" && (
+                <LibrarySamplePods lang={lang} />
+              )}
+            </div>
           </section>
         </div>
+
+        <footer className="flex shrink-0 items-center justify-between gap-3 border-t px-4 py-3 sm:px-6">
+          <span role="status" className="min-w-0 text-xs tabular-nums text-muted-foreground">
+            {count
+              ? tx(`${count} selected`, `Đã chọn ${count}`)
+              : tx("None selected", "Chưa chọn mẫu")}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            className="min-h-11 shrink-0 md:min-h-9"
+            disabled={!count}
+            onClick={add}
+          >
+            <Plus aria-hidden />
+            {count
+              ? tx(`Add ${count} ${count === 1 ? "policy" : "policies"}`, `Thêm ${count} policy`)
+              : tx("Add to draft", "Thêm vào bản nháp")}
+          </Button>
+        </footer>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function PolicyFlow({
+  rules,
+  tx,
+}: Readonly<{
+  rules: ReturnType<typeof summarizePolicy>["rules"];
+  tx: (en: string, vi: string) => string;
+}>) {
+  return (
+    <details className="border-y py-2">
+      <summary className="cursor-pointer rounded py-2 text-sm font-medium">
+        {tx("Policy flow", "Luồng policy")}
+      </summary>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {tx("From YAML, not a simulation result.", "Đọc từ YAML, không phải kết quả chạy.")}
+      </p>
+      {rules.map((rule, index) => (
+        <div key={index} className="my-3">
+          {rules.length > 1 && (
+            <p className="mb-2 text-xs font-medium">
+              {tx("Rule", "Quy tắc")} {index + 1}
+            </p>
+          )}
+          <ol>
+            {[
+              [tx("Scope", "Phạm vi"), rule.scope],
+              [
+                rule.checkIsExpression ? tx("Expression", "Biểu thức") : tx("Check", "Kiểm tra"),
+                rule.check,
+              ],
+              [tx("Configured action", "Hành động khai báo"), rule.action],
+            ].map(([label, value], i) => (
+              <li key={label}>
+                {i > 0 && <ArrowDown className="ml-2 size-3 text-muted-foreground" aria-hidden />}
+                <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2 rounded bg-muted/50 px-2 py-1.5 text-xs">
+                  <span className="text-muted-foreground">{label}</span>
+                  <span className="break-words">{value || tx("See YAML", "Xem YAML")}</span>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+      {rules.some((rule) => rule.qualifiers) && (
+        <p className="mb-2 text-xs text-muted-foreground">
+          {tx(
+            "Scope is partial. Check filters and exceptions in YAML.",
+            "Phạm vi chỉ là tóm tắt. Xem bộ lọc và ngoại lệ trong YAML.",
+          )}
+        </p>
+      )}
+    </details>
   );
 }
