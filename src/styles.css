@@ -128,3 +128,22 @@
     color: var(--foreground);
   }
 }
+
+/* Syntax colors are scoped to the Library's read-only code, not run outcomes. */
+.policy-code [data-syntax="key"] {
+  color: #234e91;
+  font-weight: 600;
+}
+.policy-code [data-syntax="string"] {
+  color: #22634b;
+}
+.policy-code [data-syntax="literal"] {
+  color: #98405e;
+}
+.policy-code [data-syntax="call"] {
+  color: #68418b;
+}
+.policy-code [data-syntax="operator"] {
+  color: #8a4916;
+  font-weight: 600;
+}
