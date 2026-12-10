@@ -13,7 +13,7 @@ export const RECOVERY_FLAG = "policy-builder.browser-recovery.v1";
 const STORE = "recovery";
 const KEY = "workspace";
 const sources = ["policy", "resources", "context"] as const;
-const isSource = (v: unknown): v is Source => sources.some(s => s === v);
+const isSource = (v: unknown): v is Source => (sources as readonly unknown[]).includes(v);
 const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const smallText = (v: unknown): v is string => typeof v === "string" && v.length <= 4096;
 function filesSize(value: unknown): number {
@@ -59,7 +59,7 @@ async function transact<T>(mode: IDBTransactionMode, operate: (store: IDBObjectS
       let result: T;
       let problem: unknown;
       tx.oncomplete = () => resolve(result);
-      tx.onabort = () => reject(problem ?? new Error("Storage write failed"));
+      tx.onabort = () => reject(problem instanceof Error ? problem : new Error("Storage write failed"));
       const req = store.get(KEY);
       req.onsuccess = () => {
         try { result = operate(store, req.result); }

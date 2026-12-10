@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import type { Lang } from "@/lib/kyverno/types";
 import { forgetRecovery, readRecovery, RECOVERY_FLAG, RecoveryConflict, writeRecovery, type RecoveryRecord, type RecoverySnapshot } from "@/lib/workspace-recovery";
 
-type Mode = "off" | "loading" | "offered" | "active" | "failed" | "conflict";
+type Mode = "off" | "loading" | "offered" | "active" | "failed" | "conflict" | "deleteFailed";
 const messages = {
   off: ["Chưa lưu bản sao trên máy.", "No local copy is being saved."],
   loading: ["Đang kiểm tra bộ nhớ…", "Checking browser storage…"],
@@ -11,6 +11,7 @@ const messages = {
   saving: ["Đang lưu bản nháp…", "Saving draft…"],
   saved: ["Đã lưu bản nháp trong trình duyệt.", "Draft saved in this browser."],
   failed: ["Không thể lưu hoặc đọc bản sao. Hãy xuất workspace .json.", "Recovery unavailable. Export the workspace as .json."],
+  deleteFailed: ["Chưa xóa được bản sao. Hãy thử lại hoặc xóa dữ liệu trang trong cài đặt trình duyệt.", "Could not delete the saved copy. Try again or clear this site’s data in browser settings."],
   conflict: ["Tab khác đã đổi bản sao. Không ghi đè. Xuất .json trước khi tải lại.", "Another tab changed the saved copy. Nothing was overwritten. Export .json before reloading."],
 } as const;
 
@@ -93,17 +94,20 @@ export function WorkspaceRecovery({ lang, snapshot, onRestore, open, setOpen, on
     if (!window.confirm(vi ? "Tắt khôi phục và xóa bản sao chung của trình duyệt? Nội dung đang mở vẫn còn." : "Turn off recovery and delete this browser’s shared copy? The open workspace will remain.")) return;
     const op = ++generation.current;
     setMode("loading");
+    try { localStorage.removeItem(RECOVERY_FLAG); }
+    catch { /* Still try to remove the saved copy if the preference is inaccessible. */ }
     queue.current = queue.current.then(async () => {
       try {
         await forgetRecovery();
-        localStorage.removeItem(RECOVERY_FLAG);
         if (generation.current !== op) return;
         revision.current = null; offered.current = null; setSaved(null); setMode("off");
-      } catch { if (generation.current === op) setMode("failed"); }
+      } catch { if (generation.current === op) setMode("deleteFailed"); }
     });
   }
   if (!open) return null;
-  const status = mode === "active" ? (sameSnapshot(snapshot, saved) ? "saved" : "saving") : mode;
+  let status: keyof typeof messages;
+  if (mode !== "active") status = mode;
+  else status = sameSnapshot(snapshot, saved) ? "saved" : "saving";
   return <section id="workspace-recovery" tabIndex={-1} data-testid="recovery-panel" aria-label={vi ? "Khôi phục trong trình duyệt" : "Browser recovery"} className="mx-4 my-2 rounded-md border bg-card p-3 text-sm">
     <p><strong>{vi ? "Khôi phục trong trình duyệt" : "Browser recovery"}</strong></p>
     <output data-testid="recovery-status" className="mt-1 block">{messages[status][vi ? 0 : 1]}</output>
@@ -111,7 +115,7 @@ export function WorkspaceRecovery({ lang, snapshot, onRestore, open, setOpen, on
     <div className="flex flex-wrap gap-2">
       {mode === "off" && <Button size="sm" data-testid="recovery-enable" onClick={() => inspect(true)}>{vi ? "Bật lưu bản nháp" : "Enable local recovery"}</Button>}
       {mode === "offered" && <Button size="sm" data-testid="recovery-restore" onClick={restore}>{vi ? "Khôi phục bản nháp" : "Restore draft"}</Button>}
-      {(mode === "active" || mode === "offered" || mode === "conflict" || mode === "failed") && <Button size="sm" variant="outline" data-testid="recovery-forget" onClick={forget}>{vi ? "Tắt và xóa bản sao" : "Turn off and delete copy"}</Button>}
+      {(mode === "active" || mode === "offered" || mode === "conflict" || mode === "failed" || mode === "deleteFailed") && <Button size="sm" variant="outline" data-testid="recovery-forget" onClick={forget}>{vi ? "Tắt và xóa bản sao" : "Turn off and delete copy"}</Button>}
       <Button size="sm" variant="ghost" onClick={onClose}>{vi ? "Đóng" : "Close"}</Button>
     </div>
   </section>;

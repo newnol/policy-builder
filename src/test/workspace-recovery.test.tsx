@@ -79,3 +79,19 @@ it("bounds both snapshots, rejects malformed records, and requires a matching ge
   expect(mayReplace({revision:"other"}, "mine")).toBe(false);
   expect(mayReplace({revision:"mine"}, "mine")).toBe(true);
 });
+
+it("disables recovery before attempting deletion and reports deletion failure", async () => {
+  localStorage.setItem(RECOVERY_FLAG, "1");
+  vi.mocked(readRecovery).mockResolvedValue({ version: 1, revision: "saved", snapshot: fixture });
+  vi.mocked(forgetRecovery).mockImplementation(async () => {
+    expect(localStorage.getItem(RECOVERY_FLAG)).toBeNull();
+    throw new Error("Storage unavailable");
+  });
+  render(<WorkspaceRecovery {...props()} />);
+  await screen.findByTestId("recovery-restore");
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  fireEvent.click(screen.getByTestId("recovery-forget"));
+  await screen.findByText(/Could not delete the saved copy/);
+  expect(screen.getByTestId("recovery-forget")).toBeInTheDocument();
+  expect(localStorage.getItem(RECOVERY_FLAG)).toBeNull();
+});
