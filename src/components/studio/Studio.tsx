@@ -145,6 +145,7 @@ export function Studio({ lang, onLang }: Props) {
   const [focusRequest, setFocusRequest] = useState(0);
   const [fitRequest, setFitRequest] = useState(0);
   const [listLimit, setListLimit] = useState(100);
+  const revealResultIndex = useRef<number | null>(null);
   const [disabledPolicies, setDisabledPolicies] = useState<ReadonlySet<string>>(new Set());
   const [review, setReview] = useState<ReviewItem[] | null>(null);
   const [reviewChecked, setReviewChecked] = useState<ReadonlySet<string>>(new Set());
@@ -1232,7 +1233,14 @@ export function Studio({ lang, onLang }: Props) {
               <select aria-label={lang === "vi" ? "Lọc nhóm" : "Filter group"} className="h-8 max-w-[160px] rounded-md border bg-background px-2 text-xs" value={group} onChange={(e) => { setGroup(e.target.value); setListLimit(100); }}><option value="">{lang === "vi" ? "Tất cả nhóm" : "All groups"}</option>{groups.map((g) => <option key={g || "cluster"} value={g}>{groupLabel(g)}</option>)}</select>
               <select aria-label={lang === "vi" ? "Lọc loại" : "Filter kind"} className="h-8 rounded-md border bg-background px-2 text-xs" value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}><option value="all">{lang === "vi" ? "Mọi loại" : "All kinds"}</option>{kinds.map((kind) => <option key={kind} value={kind}>{kind}</option>)}</select>
               <select aria-label={lang === "vi" ? "Lọc trạng thái" : "Filter outcome"} className="h-8 rounded-md border bg-background px-2 text-xs" value={outcomeFilter} onChange={(e) => setOutcomeFilter(e.target.value)}><option value="all">{lang === "vi" ? "Mọi trạng thái" : "All outcomes"}</option><option value="flagged">{lang === "vi" ? "Cần chú ý" : "Flagged"}</option>{OUTCOMES.map((o) => <option key={o} value={o}>{t(OUTCOME_META[o].label)}</option>)}</select>
-              <span className="tabular-nums text-muted-foreground">{filtered.length}/{resources.length}</span>
+              <output aria-atomic="true" className="tabular-nums text-muted-foreground">
+                <span aria-hidden="true">{filtered.length}/{resources.length}</span>
+                <span className="sr-only">
+                  {lang === "vi"
+                    ? `Hiển thị ${filtered.length} trong số ${resources.length} tài nguyên.`
+                    : `Resources shown: ${filtered.length} of ${resources.length}.`}
+                </span>
+              </output>
               {(query || group || kindFilter !== "all" || outcomeFilter !== "all") && (
                 <button
                   type="button"
@@ -1433,10 +1441,22 @@ export function Studio({ lang, onLang }: Props) {
 
             <Panel title={`${t("allResources")} (${filtered.length}/${resources.length})`}>
               <ul className="max-h-[420px] divide-y divide-border/70 overflow-auto" data-testid="resource-list">
-                {sorted.slice(0, listLimit).map((r) => (
+                {sorted.slice(0, listLimit).map((r, index) => (
                   <li key={r.id}>
                     <button
                       type="button"
+                      ref={(button) => {
+                        if (!button || revealResultIndex.current !== index) return;
+                        revealResultIndex.current = null;
+                        const list = button.closest("ul");
+                        button.focus({ preventScroll: true });
+                        if (list) {
+                          const item = button.getBoundingClientRect();
+                          const viewport = list.getBoundingClientRect();
+                          if (item.bottom > viewport.bottom) list.scrollTop += item.bottom - viewport.bottom;
+                          else if (item.top < viewport.top) list.scrollTop += item.top - viewport.top;
+                        }
+                      }}
                       aria-pressed={r.id === selectedId}
                       onClick={() => selectResource(r.id)}
                       className={cn(
@@ -1467,7 +1487,12 @@ export function Studio({ lang, onLang }: Props) {
                   </li>
                 ))}
               </ul>
-              {sorted.length > listLimit && <button type="button" className="w-full border-t p-2 text-xs text-muted-foreground underline hover:text-foreground" onClick={() => setListLimit((v) => v + 100)}>{lang === "vi" ? "Xem thêm" : "Show more"} ({listLimit}/{sorted.length})</button>}
+              {sorted.length > listLimit && <button type="button" className="w-full border-t p-2 text-xs text-muted-foreground underline hover:text-foreground" onClick={(event) => {
+                if (event.detail === 0 && sorted.length <= listLimit + 100) {
+                  revealResultIndex.current = listLimit;
+                }
+                setListLimit((v) => v + 100);
+              }}>{lang === "vi" ? "Xem thêm" : "Show more"} ({listLimit}/{sorted.length})</button>}
             </Panel>
           </div>
 
