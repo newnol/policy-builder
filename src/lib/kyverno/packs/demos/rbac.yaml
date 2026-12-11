@@ -1,0 +1,30 @@
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "RoleBinding",
+  "roleRef": { "apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "view" },
+  "subjects": [],
+  "metadata": { "name": "rbac-compliant", "namespace": "demo" },
+}
+---
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "RoleBinding",
+  "roleRef":
+    { "apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "cluster-admin" },
+  "subjects": [],
+  "metadata": { "name": "rbac-violating", "namespace": "demo" },
+}
+---
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "Role",
+  "rules": [{ "apiGroups": [""], "resources": ["pods"], "verbs": ["get"] }],
+  "metadata": { "name": "restrict-wildcard-resources-compliant", "namespace": "demo" },
+}
+---
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "Role",
+  "rules": [{ "apiGroups": [""], "resources": ["*"], "verbs": ["get"] }],
+  "metadata": { "name": "restrict-wildcard-resources-violating", "namespace": "demo" },
+}

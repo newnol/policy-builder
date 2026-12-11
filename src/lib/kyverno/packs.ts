@@ -23,14 +23,32 @@ const demoFor = (id: string) => ({
   yaml: demos[`./packs/demos/${id}.yaml`]!,
 });
 
+const previewPack = (
+  id: string,
+  en: string,
+  vi: string,
+  source: string,
+  findings: number,
+  total = 1,
+): TemplatePack => ({
+  id,
+  title: { en: en + " (Preview)", vi: vi + " (Xem trước)" },
+  desc: {
+    en: `Violation fixtures: ${findings}/${total} Audit; ${total - findings} Not simulated.`,
+    vi: `Ca vi phạm: ${findings}/${total} Audit; ${total - findings} ca chưa mô phỏng.`,
+  },
+  source: { url: `${upstream}/${source}`, commit: COMMIT },
+  files: filesFor(id),
+  resources: [demoFor(id)],
+});
 const baseline = filesFor("pss-baseline");
 export const TEMPLATE_PACKS: TemplatePack[] = [
   {
     id: "pss-baseline",
     title: { en: "PSS Baseline", vi: "PSS Cơ bản (Baseline)" },
     desc: {
-      en: "Violation fixtures: 4/12 reported as Audit findings; 8 Not simulated. Includes two example Pods.",
-      vi: "Ca mẫu vi phạm: phát hiện 4/12 (Audit); 8 ca chưa mô phỏng. Kèm hai Pod mẫu.",
+      en: "Violation fixtures: 12/12 reported as Audit findings; 0 Not simulated. Includes two example Pods.",
+      vi: "Ca mẫu vi phạm: phát hiện 12/12 (Audit); 0 ca chưa mô phỏng. Kèm hai Pod mẫu.",
     },
     source: { url: `${upstream}/pod-security-vpol/baseline`, commit: COMMIT },
     files: baseline,
@@ -40,8 +58,8 @@ export const TEMPLATE_PACKS: TemplatePack[] = [
     id: "pss-restricted",
     title: { en: "PSS Restricted", vi: "PSS Hạn chế (Restricted)" },
     desc: {
-      en: "Violation fixtures: 8/19 reported as Audit findings; 11 Not simulated. Includes Baseline.",
-      vi: "Ca mẫu vi phạm: phát hiện 8/19 (Audit); 11 ca chưa mô phỏng. Đã tính cả Baseline.",
+      en: "Violation fixtures: 19/19 reported as Audit findings; 0 Not simulated. Includes Baseline.",
+      vi: "Ca mẫu vi phạm: phát hiện 19/19 (Audit); 0 ca chưa mô phỏng. Đã tính cả Baseline.",
     },
     source: { url: `${upstream}/pod-security-vpol`, commit: COMMIT },
     files: [...baseline, ...filesFor("pss-restricted")],
@@ -51,13 +69,27 @@ export const TEMPLATE_PACKS: TemplatePack[] = [
     id: "best-practices",
     title: { en: "Best Practices", vi: "Thực hành tốt (Best Practices)" },
     desc: {
-      en: "Violation fixtures: 0/15 reported as Audit findings; 15 Not simulated. Use this pack to read policies, not to verify admission.",
-      vi: "Ca mẫu vi phạm: phát hiện 0/15 (Audit); 15 ca chưa mô phỏng. Dùng gói này để đọc policy, không dùng để xác nhận Pod được phép chạy.",
+      en: "Violation fixtures: 15/15 reported (14 Audit, 1 Deny); 0 Not simulated. Use this pack to read policies, not to verify admission.",
+      vi: "Ca mẫu vi phạm: phát hiện 15/15 (14 Audit, 1 Deny); 0 ca chưa mô phỏng. Dùng gói này để đọc policy, không dùng để xác nhận Pod được phép chạy.",
     },
     source: { url: `${upstream}/best-practices-vpol`, commit: COMMIT },
     files: filesFor("best-practices"),
     resources: [demoFor("best-practices")],
   },
+  previewPack("ingress", "Ingress", "Ingress", "other-vpol", 1),
+  previewPack("rbac", "RBAC hardening", "Siết quyền RBAC", "other-vpol", 2, 2),
+  previewPack("reliability", "Reliability", "Độ tin cậy", "other-vpol", 2, 2),
+  previewPack(
+    "service-accounts",
+    "Secrets and service accounts",
+    "Secret và ServiceAccount",
+    "other-vpol",
+    1,
+    2,
+  ),
+  previewPack("argo", "Argo CD", "Argo CD", "argo-vpol", 1),
+  previewPack("flux", "Flux", "Flux", "flux-vpol", 1),
+  previewPack("linkerd", "Linkerd", "Linkerd", "linkerd-vpol", 1),
 ];
 
 /** Preserve edits, disabled entries, and colliding paths of any role. Baseline

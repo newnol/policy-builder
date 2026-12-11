@@ -1,7 +1,7 @@
 import { isObj } from "./pattern";
-import type { L, Obj } from "./types";
+import type { L, Obj, RuleResult } from "./types";
 
-type Result = { status: "pass" | "fail" | "error"; message: L };
+type Result = { status: "pass" | "fail" | "error"; message: L; evidence?: NonNullable<RuleResult["evidence"]> };
 type Finding = {
   control: string;
   field: string;
@@ -354,6 +354,7 @@ function evaluate(policy: unknown, pod: Obj): Result {
   const detail = [...new Set(failed.map((f) => f.control + " (" + f.field + ")"))].join("; ");
   return {
     status: "fail",
+    evidence: { kind: "podSecurity", findings: failed.map(({ control, field }) => ({ control, field })) },
     message: {
       vi: "Vi phạm kiểm soát PSS: " + detail + ".",
       en: "Failed PSS controls: " + detail + ".",

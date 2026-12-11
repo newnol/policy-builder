@@ -2,14 +2,24 @@ import { expect, it } from "vitest";
 import { libraryGroups } from "@/lib/kyverno/library";
 import { policyReference } from "@/lib/kyverno/library-references";
 
-it("links every distinct library template to a relevant chapter on kubernetes.io", () => {
+it("links every distinct library template to a relevant official reference", () => {
   const ids = new Set(libraryGroups.flatMap((group) => group.items.map((item) => item.id)));
   expect(ids.size).toBeGreaterThan(30);
+  const tools = new Map([
+    ["verify-git-repositories", "https://fluxcd.io/flux/components/source/gitrepositories/"],
+    [
+      "application-prevent-default-project",
+      "https://argo-cd.readthedocs.io/en/stable/user-guide/projects/",
+    ],
+    ["prevent-linkerd-port-skipping", "https://linkerd.io/2/reference/proxy-configuration/"],
+  ]);
   for (const id of ids) {
     const ref = policyReference(id);
-    expect(ref?.href, id).toMatch(
-      /^https:\/\/kubernetes\.io\/docs\/(?:concepts|reference|tasks|tutorials)\/.+/,
-    );
+    if (tools.has(id)) expect(ref?.href, id).toBe(tools.get(id));
+    else
+      expect(ref?.href, id).toMatch(
+        /^https:\/\/kubernetes\.io\/docs\/(?:concepts|reference|tasks|tutorials)\/.+/,
+      );
     expect(ref?.label.en, id).toBeTruthy();
     expect(ref?.label.vi, id).toBeTruthy();
   }

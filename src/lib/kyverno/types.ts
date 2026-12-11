@@ -21,6 +21,11 @@ export interface RuleResult {
   status: RuleStatus;
   message: L;
   changes: string[];
+  evidence?:
+    | { kind: "cel"; validationIndex: number; expression: string; paramName?: string }
+    | { kind: "pattern" | "anyPattern"; failures: { index: number; path: string | null }[] }
+    | { kind: "deny"; messages: string[] }
+    | { kind: "podSecurity"; findings: { control: string; field: string }[] };
 }
 
 export interface ResourceResult {

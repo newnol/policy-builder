@@ -12,7 +12,7 @@ type NativeSource = {
 };
 type ParsedDocument = ReturnType<typeof parseAllDocuments>[number];
 type InputNode = { object: unknown; node: YAMLMap | null };
-type SavedDocument = { entry: WorkspaceEntry; object: Obj; kind: string; name: string; line: number | undefined; expressionLine: number | undefined };
+type SavedDocument = { entry: WorkspaceEntry; object: Obj; kind: string; name: string; line: number | undefined; expressionLine: number | undefined; node: YAMLMap | null; lines: LineCounter };
 
 const noCandidate: NativeSource = { status: "other-policy", location: null };
 const unavailable: NativeSource = { status: "unavailable", location: null };
@@ -77,7 +77,7 @@ function describeNode(
   const line = native ? validationLine(node, lines) : undefined;
   const expressionLine = native || isKyvernoCelPolicy(object) ? singleExpressionLine(node, lines) : undefined;
   // Classic and Kyverno CEL results use the display fallback; native identities do not.
-  return [{ entry, object, kind, name: rawName || "policy", line, expressionLine }];
+  return [{ entry, object, kind, name: rawName || "policy", line, expressionLine, node, lines }];
 }
 
 function savedDocuments(
@@ -139,23 +139,82 @@ function isKyvernoCelPolicy(object: Obj): boolean {
     (object["kind"] === "ValidatingPolicy" || object["kind"] === "NamespacedValidatingPolicy");
 }
 
+function evidenceCandidates(
+  documents: readonly SavedDocument[],
+  rule: RuleIdentity,
+  indexed: boolean,
+) {
+  const named = documents.filter(({ entry, name }) => entry.role === "policy" && name === rule.policy);
+  if (!indexed) return named;
+  return named.filter((doc) => isNativePolicy(doc.object) || hasCompetingRule(doc, rule));
+}
+
+function evidenceExpressions(
+  candidate: SavedDocument,
+  documents: readonly SavedDocument[],
+  drafts: readonly WorkspaceEntry[],
+  rule: RuleIdentity,
+) {
+  const spec = candidate.node?.get("spec", true);
+  if (!isMap(spec) || rawDocumentName(candidate.object) !== rule.policy) return null;
+  if (isNativePolicy(candidate.object)) {
+    const bindings = documents.filter((doc) => isMatchingBinding(doc, rule));
+    const [binding] = bindings;
+    if (bindings.length !== 1 || !binding || !stillSaved(binding.entry, drafts)) return null;
+    return spec.get("validations", true);
+  }
+  if (isKyvernoCelPolicy(candidate.object) && rule.policy === rule.rule) {
+    return spec.get("validations", true);
+  }
+  if (!["ClusterPolicy", "Policy"].includes(candidate.kind) ||
+      !String(candidate.object["apiVersion"]).startsWith("kyverno.io/")) return null;
+  const rules = spec.get("rules", true);
+  if (!isSeq(rules)) return null;
+  const matches = rules.items.filter((node, idx) =>
+    isMap(node) && (node.get("name") || `rule-${idx + 1}`) === rule.rule);
+  const [match] = matches;
+  if (matches.length !== 1 || !isMap(match)) return null;
+  const validate = match.get("validate", true);
+  const cel = isMap(validate) ? validate.get("cel", true) : null;
+  return isMap(cel) ? cel.get("expressions", true) : null;
+}
+
+function indexedLocation(
+  candidate: SavedDocument,
+  documents: readonly SavedDocument[],
+  drafts: readonly WorkspaceEntry[],
+  rule: RuleIdentity,
+  evidence: { validationIndex: number; expression: string },
+): Location | null {
+  const validations = evidenceExpressions(candidate, documents, drafts, rule);
+  if (!isSeq(validations)) return null;
+  const item = validations.items[evidence.validationIndex];
+  if (!isMap(item)) return null;
+  const pair = item.items.find(({ key }) => isScalar(key) && key.value === "expression");
+  if (!isScalar(pair?.key) || !isScalar(pair.value) || pair.value.value !== evidence.expression) return null;
+  const offset = pair.key.range?.[0];
+  return offset === undefined ? null : { path: candidate.entry.path, line: candidate.lines.linePos(offset).line };
+}
+
 /** A pass/fail result does not identify an individual CEL expression when a policy has several. */
 export function findSavedEvidenceRuleSource(
   applied: readonly WorkspaceEntry[],
   drafts: readonly WorkspaceEntry[],
   disabled: ReadonlySet<string>,
-  rule: Pick<RuleResult, "policy" | "rule" | "type" | "status">,
+  rule: Pick<RuleResult, "policy" | "rule" | "type" | "status" | "evidence">,
 ): Location | null {
   if (rule.type !== "validate" || (rule.status !== "pass" && rule.status !== "fail")) return null;
   try {
     const documents = savedDocuments(applied, disabled);
-    const candidates = documents.filter(({ entry, name }) => entry.role === "policy" && name === rule.policy);
+    const indexed = rule.evidence?.kind === "cel" ? rule.evidence : null;
+    const candidates = evidenceCandidates(documents, rule, indexed !== null);
     const [candidate] = candidates;
-    if (candidates.length !== 1 || !candidate?.expressionLine || !stillSaved(candidate.entry, drafts)) return null;
-    if (isNativePolicy(candidate.object)) {
-      return findNativeSource(documents, drafts, rule, true).location;
-    }
-    if (!isKyvernoCelPolicy(candidate.object) || rawDocumentName(candidate.object) !== rule.policy || rule.rule !== rule.policy) return null;
+    if (candidates.length !== 1 || !candidate || !stillSaved(candidate.entry, drafts)) return null;
+    if (indexed) return indexedLocation(candidate, documents, drafts, rule, indexed);
+    if (!candidate.expressionLine) return null;
+    if (isNativePolicy(candidate.object)) return findNativeSource(documents, drafts, rule, true).location;
+    if (!isKyvernoCelPolicy(candidate.object) || rawDocumentName(candidate.object) !== rule.policy ||
+        rule.rule !== rule.policy) return null;
     return { path: candidate.entry.path, line: candidate.expressionLine };
   } catch {
     return null;

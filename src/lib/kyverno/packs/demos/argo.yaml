@@ -1,0 +1,13 @@
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Application",
+  "spec": { "project": "demo" },
+  "metadata": { "name": "argo-compliant", "namespace": "demo" },
+}
+---
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Application",
+  "spec": { "project": "default" },
+  "metadata": { "name": "argo-violating", "namespace": "demo" },
+}

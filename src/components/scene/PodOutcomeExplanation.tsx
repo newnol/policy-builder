@@ -1,14 +1,15 @@
+import { RuleEvidenceDetails } from "@/components/scene/RuleEvidenceDetails";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Action, L, Lang, Outcome, ResourceResult, RuleResult } from "@/lib/kyverno/types";
 
 const summary: Record<Outcome, L> = {
-  blocked: { en: "An Enforce violation would block this Pod.", vi: "Một vi phạm Enforce sẽ chặn Pod này." },
-  audited: { en: "An Audit violation would be reported, not blocked by that rule.", vi: "Rule Audit sẽ ghi nhận vi phạm, không chặn Pod." },
-  warned: { en: "A Warn violation would produce a warning, not block the Pod.", vi: "Rule Warn sẽ cảnh báo, không chặn Pod." },
+  blocked: { en: "An Enforce violation would block this resource.", vi: "Một vi phạm Enforce sẽ chặn tài nguyên này." },
+  audited: { en: "An Audit violation would be reported, not blocked by that rule.", vi: "Rule Audit sẽ ghi nhận vi phạm, không chặn tài nguyên." },
+  warned: { en: "A Warn violation would produce a warning, not block the resource.", vi: "Rule Warn sẽ cảnh báo, không chặn tài nguyên." },
   unknown: { en: "The simulator could not determine a complete result.", vi: "Mô phỏng chưa xác định được kết quả đầy đủ." },
-  unmatched: { en: "No rule was applied to this Pod.", vi: "Không có rule nào được áp dụng cho Pod này." },
-  passed: { en: "No violation was found in the rules simulated for this Pod.", vi: "Không thấy vi phạm trong các rule đã mô phỏng cho Pod này." },
+  unmatched: { en: "No rule was applied to this resource.", vi: "Không có rule nào được áp dụng cho tài nguyên này." },
+  passed: { en: "No violation was found in the rules simulated for this resource.", vi: "Không thấy vi phạm trong các rule đã mô phỏng cho tài nguyên này." },
 };
 
 const actions: Partial<Record<Outcome, Action>> = {
@@ -52,6 +53,7 @@ export function PodOutcomeExplanation({ res, lang, onRevealSource }: Readonly<{
           )}
         </p>
       )}
+      {evidence?.evidence && <RuleEvidenceDetails evidence={evidence.evidence} lang={lang} />}
       {evidence && onRevealSource && (
         <div>
           <Button type="button" variant="link" size="sm" className="mt-1 h-auto px-0 py-1 text-xs" onClick={() => {

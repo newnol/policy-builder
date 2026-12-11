@@ -510,7 +510,7 @@ function Details({
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        {res.kind === "Pod" && <PodOutcomeExplanation res={res} lang={lang} onRevealSource={onRevealEvidenceSource} />}
+        <PodOutcomeExplanation res={res} lang={lang} onRevealSource={onRevealEvidenceSource} />
         {sorted.length > 0 ? (
           <table className="w-full border-collapse text-left text-xs">
             <thead>

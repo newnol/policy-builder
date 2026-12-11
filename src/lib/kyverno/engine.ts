@@ -1,8 +1,9 @@
 import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, stringify } from "yaml";
 import { attachmentProblem, gvr, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams, selectorProblem } from "./admission-attachments";
-import { celError, celEval, isCelLiteralFalse, nativeCelInputError, kyvernoCelInputError } from "./cel";
+import { celError, celEval, isCelLiteralFalse, nativeCelInputError, kyvernoCelInputError, usesCelIdentifier } from "./cel";
+import { isCelException, resolveCelExceptions } from "./cel-exceptions";
 import { NAMESPACE_NAME, namespaceInputIndeterminate, namespaceLabelMatch, rememberNamespace, type NamespaceSnapshots } from "./namespace-context";
-import { evaluateLiteralConditions } from "./deny-conditions";
+import { evaluateLiteralConditions, matchedDenyMessages } from "./deny-conditions";
 import { prepareStaticRule, staticInputs, substituteStatic, UNRESOLVED, type StaticInputs } from "./static-context";
 import { evaluatePodSecurity } from "./pod-security";
 import { classicContainerGlobal, glob, invalidSelectorExpression, isObj, matchPattern, matchSelector, unsupportedValidationPattern, strategicMerge, type MergeChange } from "./pattern";
@@ -108,6 +109,7 @@ interface Env {
   nsLabels: NamespaceSnapshots;
   signed: string[];
   exceptions: Obj[];
+  celExceptions: Obj[];
   paramDocs: Obj[];
 }
 
@@ -115,6 +117,7 @@ interface RunOut {
   status: RuleStatus;
   message: L;
   changes?: MergeChange[];
+  evidence?: RuleResult["evidence"];
   obj?: Obj;
   generated?: GenItem[];
 }
@@ -276,6 +279,55 @@ const unsupported = (what: string): RunOut => ({
 });
 const PASS = l("Đạt.", "Passed.");
 
+function setCelVariables(
+  variables: unknown[], ctx: Obj, lazyVariables: boolean, evaluateExpression: typeof celEval,
+): void {
+  const vars: Obj = {};
+  ctx["variables"] = vars;
+  let evaluating = variables.length;
+  for (const [index, v] of variables.entries()) {
+    if (!isObj(v)) continue;
+    const name = str(v["name"]);
+    const evaluate = () => evaluateExpression(str(v["expression"]), ctx);
+    if (!lazyVariables) {
+      vars[name] = evaluate();
+      continue;
+    }
+    // Kyverno resolves variables only when referenced, using declarations above them.
+    let cached: { value: unknown } | undefined;
+    Object.defineProperty(vars, name, {
+      enumerable: true,
+      get() {
+        if (index >= evaluating) throw new Error(`Variable referenced before declaration: ${name}`);
+        if (cached) return cached.value;
+        const previous = evaluating;
+        evaluating = index;
+        try {
+          cached = { value: evaluate() };
+          return cached.value;
+        } finally {
+          evaluating = previous;
+        }
+      },
+    });
+  }
+}
+
+function celDiagnostic(
+  v: Obj, expr: string, fallback: string, ctx: Obj, evaluateExpression: typeof celEval,
+): string {
+  let message = str(v["message"], fallback || `failed expression: ${expr}`);
+  if (typeof v["messageExpression"] === "string") {
+    try {
+      const dynamic = evaluateExpression(v["messageExpression"], ctx);
+      if (typeof dynamic === "string" && dynamic.trim() && !/[\r\n]/.test(dynamic)) message = dynamic;
+    } catch {
+      // A broken diagnostic must not alter the validation verdict.
+    }
+  }
+  return message;
+}
+
 function celChecks(
   validations: unknown[],
   variables: unknown[],
@@ -285,42 +337,20 @@ function celChecks(
   evaluateExpression = celEval,
 ): RunOut {
   try {
-    const vars: Obj = {};
-    ctx["variables"] = vars;
-    let evaluating = variables.length;
-    for (const [index, v] of variables.entries()) {
-      if (!isObj(v)) continue;
-      const name = str(v["name"]);
-      const evaluate = () => evaluateExpression(str(v["expression"]), ctx);
-      if (!lazyVariables) {
-        vars[name] = evaluate();
-        continue;
-      }
-      // Kyverno resolves variables only when referenced, using declarations above them.
-      let cached: { value: unknown } | undefined;
-      Object.defineProperty(vars, name, {
-        enumerable: true,
-        get() {
-          if (index >= evaluating) throw new Error(`Variable referenced before declaration: ${name}`);
-          if (cached) return cached.value;
-          const previous = evaluating;
-          evaluating = index;
-          try {
-            cached = { value: evaluate() };
-            return cached.value;
-          } finally {
-            evaluating = previous;
-          }
-        },
-      });
-    }
-    for (const v of validations) {
+    setCelVariables(variables, ctx, lazyVariables, evaluateExpression);
+    for (const [validationIndex, v] of validations.entries()) {
       if (!isObj(v)) continue;
       const expr = str(v["expression"]);
-      if (evaluateExpression(expr, ctx) === true) continue;
-      let message = str(v["message"], fallback || `failed expression: ${expr}`);
-      if (typeof v["messageExpression"] === "string") message = String(evaluateExpression(v["messageExpression"], ctx));
-      return { status: "fail", message: same(message) };
+      const verdict = evaluateExpression(expr, ctx);
+      if (typeof verdict !== "boolean") throw new Error("Expected a boolean CEL validation result");
+      if (verdict) continue;
+      const message = celDiagnostic(v, expr, fallback, ctx, evaluateExpression);
+      const paramName = isObj(ctx["params"]) ? nameOf(ctx["params"]) : "";
+      return {
+        status: "fail",
+        message: same(message),
+        evidence: { kind: "cel", validationIndex, expression: expr, ...(paramName && { paramName }) },
+      };
     }
     return { status: "pass", message: PASS };
   } catch (e) {
@@ -351,10 +381,10 @@ const celContext = (o: Obj, ns: string, env: Env): Record<string, unknown> => {
   };
 };
 
-function evaluateKyvernoCel(expression: string, ctx: Record<string, unknown>): unknown {
+function evaluateKyvernoCel(expression: string, ctx: Record<string, unknown>, allowOfflineHelpers = true): unknown {
   const issue = kyvernoCelInputError(expression, (ctx["request"] as Obj)["userInfo"] !== undefined, "namespaceObject" in ctx);
   if (issue) throw new Error(issue);
-  return celEval(expression, ctx);
+  return celEval(expression, ctx, allowOfflineHelpers);
 }
 
 function invalidRuleSelector(rule: Obj): string | null {
@@ -488,18 +518,20 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
             if (!isObj(deny) || Object.keys(deny).some((k) => k !== "conditions") || otherForms.some((k) => k in validate)) {
               return unsupported("validate.deny");
             }
-            const hit = evaluateLiteralConditions(deny["conditions"]);
+            const resolvedConditions = match.resolve(deny["conditions"]);
+            const hit = evaluateLiteralConditions(resolvedConditions);
             if (hit === undefined) return unsupported("validate.deny.conditions");
             if (!hit) return { status: "pass", message: PASS };
             return {
               status: "fail",
+              evidence: { kind: "deny", messages: matchedDenyMessages(resolvedConditions) },
               message: message ? same(message) : l("Điều kiện từ chối đã khớp.", "The deny conditions matched."),
             };
           }
           if (isObj(validate["cel"])) {
             const cel = validate["cel"];
             const ctx = celContext(o, ns, env);
-            return celChecks(list(cel["expressions"]), list(cel["variables"]), ctx, message, false, evaluateKyvernoCel);
+            return celChecks(list(cel["expressions"]), list(cel["variables"]), ctx, message, false, (expression, context) => evaluateKyvernoCel(expression, context, false));
           }
           const patterns =
             validate["pattern"] !== undefined
@@ -515,8 +547,9 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           if (!Array.isArray(resolvedPatterns)) return unsupported("{{ variables }}");
           let where: string | null = null;
           let skipped = 0;
+          const failures: { index: number; path: string | null }[] = [];
           let unsupportedPattern: string | undefined;
-          for (const p of resolvedPatterns) {
+          for (const [index, p] of resolvedPatterns.entries()) {
             const reason = unsupportedValidationPattern(p, classicContainerGlobal(p)?.entry);
             if (reason) {
               unsupportedPattern ??= reason;
@@ -529,6 +562,7 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
             }
             if (r.status === "pass") return { status: "pass", message: PASS };
             if (r.status === "skip") skipped++;
+            if (r.status === "fail") failures.push({ index, path: r.path });
             where ??= r.path;
           }
           if (unsupportedPattern) return unsupported(`validate.pattern (${unsupportedPattern})`);
@@ -538,6 +572,7 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           const at = where ? ` (${where})` : "";
           return {
             status: "fail",
+            evidence: { kind: validate["pattern"] !== undefined ? "pattern" : "anyPattern", failures },
             message: message
               ? same(`${message}${at}`)
               : l(`Tài nguyên không khớp pattern${at}.`, `The resource does not match the pattern${at}.`),
@@ -835,6 +870,14 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
         status: "error",
         message: l(`matchConditions lỗi: ${conditionError}`, `matchConditions failed: ${conditionError}`),
       };
+      const exceptions = resolveCelExceptions(env.celExceptions, kindOf(doc), policy, ctx,
+        !!ns && kindOf(o) !== "Namespace" && env.nsLabels.get(ns)?.size !== 1);
+      if (exceptions.issue) return unsupported(exceptions.issue);
+      if (exceptions.skip) return {
+        status: exceptions.asPass ? "pass" : "skipped",
+        message: same(`Skipped by CEL PolicyException ${exceptions.skip}.`),
+      };
+      ctx["exceptions"] = { allowedValues: exceptions.allowedValues, allowedImages: exceptions.allowedImages };
       return celChecks(list(spec["validations"]), list(spec["variables"]), ctx, "", true, evaluateKyvernoCel);
     },
   };
@@ -984,7 +1027,7 @@ export function runEngine(input: EngineInput): EngineOutput {
   }
   let unsupported = 0;
   for (const doc of policy.docs) {
-    if (isBinding(doc) || isException(doc)) continue;
+    if (isBinding(doc) || isException(doc) || isCelException(doc)) continue;
     const entry = policyUnitsForDoc(doc, attachments);
     if (!entry) {
       unsupported += 1;
@@ -1055,6 +1098,7 @@ export function runEngine(input: EngineInput): EngineOutput {
     staticInputs: staticInputs(objects, context.docs),
     nsLabels: new Map(),
     exceptions: attachments.filter(isException),
+    celExceptions: attachments.filter(isCelException),
     paramDocs: [...resources.docs, ...context.docs],
     signed: context.docs.flatMap((d) => strings(d["signedImages"])),
   };
@@ -1099,6 +1143,7 @@ export function runEngine(input: EngineInput): EngineOutput {
           status: r.status,
           message: r.message,
           changes: r.changes ?? [],
+          ...(r.evidence && { evidence: r.evidence }),
         });
         if (r.obj) {
           current = r.obj;

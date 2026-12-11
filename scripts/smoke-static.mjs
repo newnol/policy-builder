@@ -7,7 +7,7 @@ const startPage = `${origin}/?lang=en`;
 const devtools = "127.0.0.1:9223";
 // The GitHub Ubuntu runner installs Google Chrome at this absolute path.
 const chrome = spawn(
-  "/usr/bin/google-chrome",
+  process.env.CHROME_PATH || "/usr/bin/google-chrome",
   ["--headless", "--window-size=1440,950", "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-port=9223", "--user-data-dir=/tmp/policy-builder-chrome", startPage],
   { env: { ...process.env, PATH: "/usr/bin:/bin" }, stdio: ["ignore", "ignore", "pipe"] },
 );
@@ -304,10 +304,13 @@ try {
     return box && [box.left, box.right, window.innerWidth];
   })()`);
   assert.ok(menuBounds && menuBounds[0] >= 0 && menuBounds[1] <= menuBounds[2], "Template menu escaped the narrow viewport");
-  await key("End", 35);
-  await key("ArrowUp", 38);
-  await key("ArrowUp", 38);
-  assert.equal(await evaluate(`document.activeElement?.getAttribute('data-testid')`), "pack-pss-baseline", "Keyboard could not reach the Baseline pack");
+  await key("Home", 36);
+  const menuItemCount = await evaluate(`document.querySelectorAll('[role=menu] [role=menuitem]').length`);
+  const focusedItem = () => evaluate(`document.activeElement?.getAttribute('data-testid')`);
+  for (let step = 0; step < menuItemCount && await focusedItem() !== "pack-pss-baseline"; step++) {
+    await key("ArrowDown", 40);
+  }
+  assert.equal(await focusedItem(), "pack-pss-baseline", "Keyboard could not reach the Baseline pack");
   await key("Enter", 13);
   await sleep(250);
   assert.ok(await evaluate(`document.querySelector('[data-testid="template-notice"]').innerText.includes("Added 13 files to drafts")`), "Keyboard did not stage the Baseline pack");
