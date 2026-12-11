@@ -82,6 +82,21 @@ describe("classic static context through YAML inputs", () => {
     for (const query of ["request.object.spec.containers[0 1].name", "request.object.metadata.na me", "request . [0]"])
       expect(evaluate(rule(query)).outcome).toBe("unknown");
   });
+  it("supports a templated static JMESPath and an inline value identity query", () => {
+    const rule = {
+      context: [
+        { name: "entry", variable: { jmesPath: 'request.object.metadata.labels."{{ request.object.metadata.annotations.key }}"' } },
+        { name: "identity", variable: { value: "{{ entry }}", jmesPath: "@" } },
+      ],
+      validate: { pattern: { metadata: { labels: { "team.io/name": "{{ identity }}" } } } },
+    };
+    const input = { ...pod, metadata: { ...pod.metadata, annotations: { key: "team.io/name" } } };
+    expect(evaluate(rule, [], [input]).outcome).toBe("passed");
+    expect(evaluate(rule).outcome).toBe("unknown");
+    const invalid = { ...pod, metadata: { ...pod.metadata, annotations: { key: 'x" || length(@)' } } };
+    expect(evaluate(rule, [], [invalid]).outcome).toBe("unknown");
+  });
+
   it("preserves typed values in a strategic merge patch", () => {
     const result = evaluate({
       context: [{ name: "count", variable: { value: 3 } }],
