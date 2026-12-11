@@ -73,10 +73,13 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
     const first: unknown = pat[0];
     if (first === undefined) return "pass";
     if (isObj(first)) {
+      let matched = res.length === 0;
       for (const [i, el] of res.entries()) {
-        if (walk(el, first, `${path}[${i}]`, out) === "fail") return "fail";
+        const result = walk(el, first, `${path}[${i}]`, out);
+        if (result === "fail") return "fail";
+        if (result === "pass") matched = true;
       }
-      return "pass";
+      return matched ? "pass" : "skip";
     }
     for (const [i, el] of res.entries()) {
       if (!pat.some((p) => matchScalar(el, p))) return fail(`${path}[${i}]`);
@@ -121,7 +124,8 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
           }
         } else {
           if (!present) return fail(at);
-          if (walk(value, v, at, out) === "fail") return "fail";
+          const result = walk(value, v, at, out);
+          if (result !== "pass") return result;
         }
       }
     }
@@ -131,10 +135,10 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
 }
 
 /** Checks a resource against a Kyverno validate pattern; `path` is the first field that failed. */
-export function matchPattern(resource: unknown, pattern: unknown): { ok: boolean; path: string | null } {
+export function matchPattern(resource: unknown, pattern: unknown): { ok: boolean; status: Walk; path: string | null } {
   const out: { path: string | null } = { path: null };
   const r = walk(resource, pattern, "", out);
-  return { ok: r !== "fail", path: out.path };
+  return { ok: r !== "fail", status: r, path: out.path };
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);

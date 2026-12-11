@@ -513,10 +513,15 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           const resolvedPatterns = match.resolve(patterns);
           if (!Array.isArray(resolvedPatterns)) return unsupported("{{ variables }}");
           let where: string | null = null;
+          let skipped = 0;
           for (const p of resolvedPatterns) {
             const r = matchPattern(o, p);
-            if (r.ok) return { status: "pass", message: PASS };
+            if (r.status === "pass") return { status: "pass", message: PASS };
+            if (r.status === "skip") skipped++;
             where ??= r.path;
+          }
+          if (skipped > 0 && skipped === resolvedPatterns.length) {
+            return { status: "skipped", message: l("Điều kiện anchor không khớp.", "Anchor condition did not match.") };
           }
           const at = where ? ` (${where})` : "";
           return {
