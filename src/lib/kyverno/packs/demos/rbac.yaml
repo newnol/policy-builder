@@ -14,3 +14,17 @@
   "subjects": [],
   "metadata": { "name": "rbac-violating", "namespace": "demo" },
 }
+---
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "Role",
+  "rules": [{ "apiGroups": [""], "resources": ["pods"], "verbs": ["get"] }],
+  "metadata": { "name": "restrict-wildcard-resources-compliant", "namespace": "demo" },
+}
+---
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "Role",
+  "rules": [{ "apiGroups": [""], "resources": ["*"], "verbs": ["get"] }],
+  "metadata": { "name": "restrict-wildcard-resources-violating", "namespace": "demo" },
+}

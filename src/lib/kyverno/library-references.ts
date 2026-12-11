@@ -84,6 +84,29 @@ const references = new Map<string, Reference>([
       label: { en: "Linkerd proxy configuration", vi: "Cấu hình proxy Linkerd" },
     },
   ],
+  [
+    "prevent-bare-pods",
+    concepts("workloads/pods/", "Pods and workload controllers", "Pod và workload controller"),
+  ],
+  [
+    "restrict-sa-automount-sa-token",
+    concepts("security/service-accounts/", "Service Accounts", "ServiceAccount"),
+  ],
+  [
+    "restrict-wildcard-resources",
+    docs(
+      "reference/access-authn-authz/rbac/",
+      "RBAC roles and bindings",
+      "Role và binding trong RBAC",
+    ),
+  ],
+  [
+    "verify-git-repositories",
+    {
+      href: "https://fluxcd.io/flux/components/source/gitrepositories/",
+      label: { en: "Flux GitRepository sources", vi: "Nguồn GitRepository của Flux" },
+    },
+  ],
   ["pss-capabilities", baseline],
   ["disallow-latest", tags],
   ["require-label", labels],

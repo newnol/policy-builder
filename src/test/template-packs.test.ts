@@ -19,7 +19,9 @@ describe("offline template packs", () => {
       const violations = PACK_MATRIX.filter(
         (row) => row.name.endsWith(": violating") && policies.has(row.policy),
       );
-      const findings = violations.filter((row) => row.outcome === "audited" || row.outcome === "blocked").length;
+      const findings = violations.filter(
+        (row) => row.outcome === "audited" || row.outcome === "blocked",
+      ).length;
       const unknown = violations.filter((row) => row.outcome === "unknown").length;
       expect(violations.length).toBe(pack.files.length);
       expect(findings + unknown).toBe(violations.length);
@@ -32,8 +34,8 @@ describe("offline template packs", () => {
   });
 
   it("keeps the pinned upstream groups and includes two fixtures for every unique policy", () => {
-    expect(TEMPLATE_PACKS.map((p) => p.files.length)).toEqual([12, 19, 15, 1, 1, 1, 1, 1, 1]);
-    expect(PACK_MATRIX).toHaveLength(80);
+    expect(TEMPLATE_PACKS.map((p) => p.files.length)).toEqual([12, 19, 15, 1, 2, 2, 2, 1, 1, 1]);
+    expect(PACK_MATRIX).toHaveLength(88);
     for (const p of TEMPLATE_PACKS) {
       expect(p.source.url).toContain(p.source.commit);
       for (const file of p.files) {

@@ -1,0 +1,13 @@
+{
+  "apiVersion": "source.toolkit.fluxcd.io/v1",
+  "kind": "GitRepository",
+  "spec": { "url": "https://github.com/myorg/demo" },
+  "metadata": { "name": "flux-compliant", "namespace": "demo" },
+}
+---
+{
+  "apiVersion": "source.toolkit.fluxcd.io/v1",
+  "kind": "GitRepository",
+  "spec": { "url": "https://invalid.example.org/other/demo" },
+  "metadata": { "name": "flux-violating", "namespace": "demo" },
+}

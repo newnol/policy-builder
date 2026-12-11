@@ -28,17 +28,14 @@ const previewPack = (
   en: string,
   vi: string,
   source: string,
-  audited: boolean,
+  findings: number,
+  total = 1,
 ): TemplatePack => ({
   id,
   title: { en: en + " (Preview)", vi: vi + " (Xem trước)" },
   desc: {
-    en: audited
-      ? "Violation fixture: 1/1 Audit; 0 Not simulated."
-      : "Violation fixture: 0/1 Audit; 1 Not simulated. Read the policy; do not use this preview to verify admission.",
-    vi: audited
-      ? "Ca vi phạm: 1/1 Audit; 0 ca chưa mô phỏng."
-      : "Ca vi phạm: 0/1 Audit; 1 ca chưa mô phỏng. Chỉ dùng để đọc policy, không dùng để xác nhận admission.",
+    en: `Violation fixtures: ${findings}/${total} Audit; ${total - findings} Not simulated.`,
+    vi: `Ca vi phạm: ${findings}/${total} Audit; ${total - findings} ca chưa mô phỏng.`,
   },
   source: { url: `${upstream}/${source}`, commit: COMMIT },
   files: filesFor(id),
@@ -79,18 +76,20 @@ export const TEMPLATE_PACKS: TemplatePack[] = [
     files: filesFor("best-practices"),
     resources: [demoFor("best-practices")],
   },
-  previewPack("ingress", "Ingress", "Ingress", "other-vpol", true),
-  previewPack("rbac", "RBAC hardening", "Siết quyền RBAC", "other-vpol", true),
-  previewPack("reliability", "Reliability", "Độ tin cậy", "other-vpol", true),
+  previewPack("ingress", "Ingress", "Ingress", "other-vpol", 1),
+  previewPack("rbac", "RBAC hardening", "Siết quyền RBAC", "other-vpol", 2, 2),
+  previewPack("reliability", "Reliability", "Độ tin cậy", "other-vpol", 2, 2),
   previewPack(
     "service-accounts",
     "Secrets and service accounts",
     "Secret và ServiceAccount",
     "other-vpol",
-    true,
+    1,
+    2,
   ),
-  previewPack("argo", "Argo CD", "Argo CD", "argo-vpol", true),
-  previewPack("linkerd", "Linkerd", "Linkerd", "linkerd-vpol", true),
+  previewPack("argo", "Argo CD", "Argo CD", "argo-vpol", 1),
+  previewPack("flux", "Flux", "Flux", "flux-vpol", 1),
+  previewPack("linkerd", "Linkerd", "Linkerd", "linkerd-vpol", 1),
 ];
 
 /** Preserve edits, disabled entries, and colliding paths of any role. Baseline

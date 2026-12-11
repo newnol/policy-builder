@@ -11,3 +11,30 @@
   "spec": { "replicas": 1 },
   "metadata": { "name": "reliability-violating", "namespace": "demo" },
 }
+---
+{
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "spec": { "containers": [{ "name": "web", "image": "nginx:1.27" }] },
+  "metadata":
+    {
+      "name": "prevent-bare-pods-compliant",
+      "namespace": "demo",
+      "ownerReferences":
+        [
+          {
+            "apiVersion": "apps/v1",
+            "kind": "ReplicaSet",
+            "name": "demo",
+            "uid": "4a2994a4-8581-4133-9529-9a69c19ae58c",
+          },
+        ],
+    },
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "spec": { "containers": [{ "name": "web", "image": "nginx:1.27" }] },
+  "metadata": { "name": "prevent-bare-pods-violating", "namespace": "demo" },
+}

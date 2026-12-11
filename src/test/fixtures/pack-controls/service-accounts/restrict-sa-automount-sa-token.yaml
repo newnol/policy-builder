@@ -1,0 +1,13 @@
+{
+  "apiVersion": "v1",
+  "kind": "ServiceAccount",
+  "automountServiceAccountToken": false,
+  "metadata": { "name": "restrict-sa-automount-sa-token-compliant", "namespace": "demo" },
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "ServiceAccount",
+  "automountServiceAccountToken": true,
+  "metadata": { "name": "restrict-sa-automount-sa-token-violating", "namespace": "demo" },
+}

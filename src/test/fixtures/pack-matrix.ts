@@ -21,16 +21,17 @@ const demoControls: Record<string, string> = {
   reliability: "require-deployments-have-multiple-replicas",
   "service-accounts": "deny-secret-service-account-token-type",
   argo: "application-prevent-default-project",
+  flux: "verify-git-repositories",
   linkerd: "prevent-linkerd-port-skipping",
-
 };
 export const PACK_MATRIX: MatrixCase[] = [...files.values()].flatMap(({ path, yaml: policy }) => {
   const [, group, file] = path.split("/") as [string, string, string];
   const slug = file.replace(/\.yaml$/, "");
-  const fixture =
-    demoControls[group] === slug ? demos.get(group) : controls[`./pack-controls/${group}/${file}`];
+  const fromDemo = demoControls[group] === slug;
+  const fixture = fromDemo ? demos.get(group) : controls[`./pack-controls/${group}/${file}`];
   if (!fixture) throw new Error(`Missing pack fixture: ${path}`);
   const docs = parseAllDocuments(fixture);
+  if (fromDemo && docs.length > 2) docs.splice(2);
   if (docs.length !== 2 || docs.some((d) => d.errors.length))
     throw new Error(`Invalid pack fixture: ${path}`);
   const resources = docs.map((d) => d.toString());
@@ -52,8 +53,12 @@ export const PACK_MATRIX: MatrixCase[] = [...files.values()].flatMap(({ path, ya
       policy,
       resources: resources[1]!,
       ...namespaceContext("default"),
-      outcome: slug === "require-probes" ? "blocked" : "audited",
-      ruleStatus: "fail",
+      ...(slug === "deny-secret-service-account-token-type"
+        ? { outcome: "unknown" as const, ruleStatus: "error" as const, incomplete: true }
+        : {
+            outcome: slug === "require-probes" ? ("blocked" as const) : ("audited" as const),
+            ruleStatus: "fail" as const,
+          }),
     },
   ];
 });

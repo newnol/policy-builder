@@ -6,6 +6,7 @@ it("links every distinct library template to a relevant official reference", () 
   const ids = new Set(libraryGroups.flatMap((group) => group.items.map((item) => item.id)));
   expect(ids.size).toBeGreaterThan(30);
   const tools = new Map([
+    ["verify-git-repositories", "https://fluxcd.io/flux/components/source/gitrepositories/"],
     [
       "application-prevent-default-project",
       "https://argo-cd.readthedocs.io/en/stable/user-guide/projects/",
