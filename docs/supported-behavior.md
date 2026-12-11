@@ -1,6 +1,6 @@
 # Supported policy behavior
 
-The browser simulator implements a subset of Kyverno admission semantics. The fixtures in `src/test/fixtures/kyverno-matrix.ts` encode the browser simulator’s expected outcomes and run in CI via `src/test/support-matrix.test.ts`. These tests check local behavior, not full upstream parity. The static app always evaluates locally, without a cluster or the Kyverno CLI.
+The browser simulator implements a subset of Kyverno admission semantics. The fixtures in `src/test/fixtures/kyverno-matrix.ts` encode the browser simulator’s expected outcomes and run in CI via `src/test/support-matrix.test.ts`. These tests check local behavior, not full upstream parity. The static app always evaluates locally, without a cluster or the Kyverno CLI. See [Kyverno CLI comparison](kyverno-parity.md) for version-pinned comparisons, observed limits, and the separate live admission matrix.
 
 ## Kyverno v1 (`kyverno.io/v1` ClusterPolicy/Policy)
 
