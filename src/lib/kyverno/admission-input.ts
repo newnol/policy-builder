@@ -28,6 +28,7 @@ function identityProblem(before: Obj, after: Obj): string | undefined {
     return "UPDATE metadata.uid must be a nonempty string when provided";
   if (oldUid !== undefined && newUid !== undefined && oldUid !== newUid)
     return "UPDATE before and after metadata.uid identify different object instances";
+  return undefined;
 }
 
 export function readAdmissionInput(
