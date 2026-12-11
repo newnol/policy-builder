@@ -1,0 +1,16 @@
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "RoleBinding",
+  "roleRef": { "apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "view" },
+  "subjects": [],
+  "metadata": { "name": "rbac-compliant", "namespace": "demo" },
+}
+---
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "RoleBinding",
+  "roleRef":
+    { "apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "cluster-admin" },
+  "subjects": [],
+  "metadata": { "name": "rbac-violating", "namespace": "demo" },
+}

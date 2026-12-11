@@ -32,8 +32,8 @@ describe("offline template packs", () => {
   });
 
   it("keeps the pinned upstream groups and includes two fixtures for every unique policy", () => {
-    expect(TEMPLATE_PACKS.map((p) => p.files.length)).toEqual([12, 19, 15]);
-    expect(PACK_MATRIX).toHaveLength(68);
+    expect(TEMPLATE_PACKS.map((p) => p.files.length)).toEqual([12, 19, 15, 1, 1, 1, 1, 1, 1]);
+    expect(PACK_MATRIX).toHaveLength(80);
     for (const p of TEMPLATE_PACKS) {
       expect(p.source.url).toContain(p.source.commit);
       for (const file of p.files) {

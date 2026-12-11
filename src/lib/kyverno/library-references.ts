@@ -38,6 +38,52 @@ const privileges = concepts(
   "Leo thang đặc quyền",
 );
 const references = new Map<string, Reference>([
+  [
+    "restrict-ingress-wildcard",
+    concepts(
+      "services-networking/ingress/#hostname-wildcards",
+      "Ingress hostname wildcards",
+      "Wildcard trong hostname của Ingress",
+    ),
+  ],
+  [
+    "restrict-binding-clusteradmin",
+    docs(
+      "reference/access-authn-authz/rbac/",
+      "RBAC roles and bindings",
+      "Role và binding trong RBAC",
+    ),
+  ],
+  [
+    "require-deployments-have-multiple-replicas",
+    concepts(
+      "workloads/controllers/deployment/",
+      "Deployments and replicas",
+      "Deployment và số replica",
+    ),
+  ],
+  [
+    "deny-secret-service-account-token-type",
+    concepts(
+      "configuration/secret/#serviceaccount-token-secrets",
+      "ServiceAccount token Secrets",
+      "Secret chứa token ServiceAccount",
+    ),
+  ],
+  [
+    "application-prevent-default-project",
+    {
+      href: "https://argo-cd.readthedocs.io/en/stable/user-guide/projects/",
+      label: { en: "Argo CD Projects", vi: "Project trong Argo CD" },
+    },
+  ],
+  [
+    "prevent-linkerd-port-skipping",
+    {
+      href: "https://linkerd.io/2/reference/proxy-configuration/",
+      label: { en: "Linkerd proxy configuration", vi: "Cấu hình proxy Linkerd" },
+    },
+  ],
   ["pss-capabilities", baseline],
   ["disallow-latest", tags],
   ["require-label", labels],

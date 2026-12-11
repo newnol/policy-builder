@@ -16,6 +16,13 @@ const demoControls: Record<string, string> = {
   "pss-baseline": "disallow-host-probes",
   "pss-restricted": "disallow-proc-mount-strict",
   "best-practices": "require-labels",
+  ingress: "restrict-ingress-wildcard",
+  rbac: "restrict-binding-clusteradmin",
+  reliability: "require-deployments-have-multiple-replicas",
+  "service-accounts": "deny-secret-service-account-token-type",
+  argo: "application-prevent-default-project",
+  linkerd: "prevent-linkerd-port-skipping",
+
 };
 export const PACK_MATRIX: MatrixCase[] = [...files.values()].flatMap(({ path, yaml: policy }) => {
   const [, group, file] = path.split("/") as [string, string, string];

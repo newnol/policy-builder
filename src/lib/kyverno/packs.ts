@@ -23,6 +23,27 @@ const demoFor = (id: string) => ({
   yaml: demos[`./packs/demos/${id}.yaml`]!,
 });
 
+const previewPack = (
+  id: string,
+  en: string,
+  vi: string,
+  source: string,
+  audited: boolean,
+): TemplatePack => ({
+  id,
+  title: { en: en + " (Preview)", vi: vi + " (Xem trước)" },
+  desc: {
+    en: audited
+      ? "Violation fixture: 1/1 Audit; 0 Not simulated."
+      : "Violation fixture: 0/1 Audit; 1 Not simulated. Read the policy; do not use this preview to verify admission.",
+    vi: audited
+      ? "Ca vi phạm: 1/1 Audit; 0 ca chưa mô phỏng."
+      : "Ca vi phạm: 0/1 Audit; 1 ca chưa mô phỏng. Chỉ dùng để đọc policy, không dùng để xác nhận admission.",
+  },
+  source: { url: `${upstream}/${source}`, commit: COMMIT },
+  files: filesFor(id),
+  resources: [demoFor(id)],
+});
 const baseline = filesFor("pss-baseline");
 export const TEMPLATE_PACKS: TemplatePack[] = [
   {
@@ -58,6 +79,18 @@ export const TEMPLATE_PACKS: TemplatePack[] = [
     files: filesFor("best-practices"),
     resources: [demoFor("best-practices")],
   },
+  previewPack("ingress", "Ingress", "Ingress", "other-vpol", true),
+  previewPack("rbac", "RBAC hardening", "Siết quyền RBAC", "other-vpol", true),
+  previewPack("reliability", "Reliability", "Độ tin cậy", "other-vpol", true),
+  previewPack(
+    "service-accounts",
+    "Secrets and service accounts",
+    "Secret và ServiceAccount",
+    "other-vpol",
+    true,
+  ),
+  previewPack("argo", "Argo CD", "Argo CD", "argo-vpol", true),
+  previewPack("linkerd", "Linkerd", "Linkerd", "linkerd-vpol", true),
 ];
 
 /** Preserve edits, disabled entries, and colliding paths of any role. Baseline
