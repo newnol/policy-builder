@@ -22,7 +22,9 @@ const evaluate = (expression: string, vars: string[] = [], conditions: string[] 
   });
   const result = runEngine({ policy, resources, context: "" });
   if (!result.ok) throw new Error(JSON.stringify(result));
-  return result.evaluation.resources[0].outcome;
+  const pod = result.evaluation.resources[0];
+  if (!pod) throw new Error("Expected the fixture Pod result");
+  return pod.outcome;
 };
 
 // Regressions: Kyverno CLI 1.20.0 passes the unused variable and skips the error-then-false condition.

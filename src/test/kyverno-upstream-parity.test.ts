@@ -19,8 +19,8 @@ import {
   parityCelPolicy,
 } from "./fixtures/kyverno-parity";
 
-const celCli = process.env.KYVERNO_PARITY_CLI;
-const legacyCli = process.env.KYVERNO_PARITY_LEGACY_CLI;
+const celCli = process.env["KYVERNO_PARITY_CLI"];
+const legacyCli = process.env["KYVERNO_PARITY_LEGACY_CLI"];
 
 interface CliRow {
   policy: string;
@@ -140,7 +140,7 @@ describe.skipIf(!celCli)("Kyverno v1.20.0 offline comparison", () => {
   const catalog: { name: string; simulator: string; cli: string }[] = [];
   beforeAll(() => validateVersion(celCli!, "1.20.0"));
   afterAll(() => {
-    const file = process.env.KYVERNO_PARITY_REPORT;
+    const file = process.env["KYVERNO_PARITY_REPORT"];
     if (file) writeFileSync(file, JSON.stringify(catalog, null, 2) + "\n");
   });
 
