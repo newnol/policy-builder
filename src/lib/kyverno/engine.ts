@@ -289,12 +289,37 @@ function celChecks(
   variables: unknown[],
   ctx: Record<string, unknown>,
   fallback: string,
+  lazyVariables = false,
 ): RunOut {
   try {
     const vars: Obj = {};
     ctx["variables"] = vars;
-    for (const v of variables) {
-      if (isObj(v)) vars[str(v["name"])] = celEval(str(v["expression"]), ctx);
+    let evaluating = variables.length;
+    for (const [index, v] of variables.entries()) {
+      if (!isObj(v)) continue;
+      const name = str(v["name"]);
+      const evaluate = () => celEval(str(v["expression"]), ctx);
+      if (!lazyVariables) {
+        vars[name] = evaluate();
+        continue;
+      }
+      // Kyverno resolves variables only when referenced, using declarations above them.
+      let cached: { value: unknown } | undefined;
+      Object.defineProperty(vars, name, {
+        enumerable: true,
+        get() {
+          if (index >= evaluating) throw new Error(`Variable referenced before declaration: ${name}`);
+          if (cached) return cached.value;
+          const previous = evaluating;
+          evaluating = index;
+          try {
+            cached = { value: evaluate() };
+            return cached.value;
+          } finally {
+            evaluating = previous;
+          }
+        },
+      });
     }
     for (const v of validations) {
       if (!isObj(v)) continue;
@@ -726,17 +751,23 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
           ? null : unsupported("namespaceObject: conflicting Namespace labels");
 
       const ctx = celContext(o, ns, env);
-      try {
-        for (const c of list(spec["matchConditions"])) {
-          if (isObj(c) && celEval(str(c["expression"]), ctx) !== true) return null;
+      let conditionError: string | undefined;
+      for (const c of list(spec["matchConditions"])) {
+        if (!isObj(c)) continue;
+        try {
+          const match = celEval(str(c["expression"]), ctx);
+          // A false condition skips the policy even if an earlier condition errored.
+          if (match === false) return null;
+          if (match !== true) conditionError ??= "expected boolean";
+        } catch (e) {
+          conditionError ??= celError(e);
         }
-      } catch (e) {
-        return {
-          status: "error",
-          message: l(`matchConditions lỗi: ${celError(e)}`, `matchConditions failed: ${celError(e)}`),
-        };
       }
-      return celChecks(list(spec["validations"]), list(spec["variables"]), ctx, "");
+      if (conditionError !== undefined) return {
+        status: "error",
+        message: l(`matchConditions lỗi: ${conditionError}`, `matchConditions failed: ${conditionError}`),
+      };
+      return celChecks(list(spec["validations"]), list(spec["variables"]), ctx, "", true);
     },
   };
 }
