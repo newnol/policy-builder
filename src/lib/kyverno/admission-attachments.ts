@@ -107,7 +107,7 @@ const builtin: Record<string, [string, boolean]> = Object.fromEntries(
       }),
   ),
 );
-function gvr(api: unknown, kind: unknown, docs: Obj[]): [string, boolean] | undefined {
+export function gvr(api: unknown, kind: unknown, docs: Obj[]): [string, boolean] | undefined {
   const id = `${api}/${kind}`;
   if (Object.hasOwn(builtin, id)) return builtin[id];
   const matches = docs.filter(
@@ -285,11 +285,13 @@ export function resolveParams(
   if (
     !isObj(kind) ||
     typeof kind["apiVersion"] !== "string" ||
-    typeof kind["kind"] !== "string" ||
-    !isObj(ref)
+    typeof kind["kind"] !== "string"
   )
     return "paramKind / paramRef";
+  // The API server binds params to null when this binding omits paramRef.
+  if (ref === undefined) return [null];
   if (
+    !isObj(ref) ||
     !only(ref, ["name", "selector", "namespace", "parameterNotFoundAction"]) ||
     (ref["parameterNotFoundAction"] !== undefined &&
       !["Deny", "Allow"].includes(String(ref["parameterNotFoundAction"]))) ||

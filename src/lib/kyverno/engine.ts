@@ -1,5 +1,5 @@
 import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, stringify } from "yaml";
-import { attachmentProblem, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams, selectorProblem } from "./admission-attachments";
+import { attachmentProblem, gvr, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams, selectorProblem } from "./admission-attachments";
 import { celError, celEval, isCelLiteralFalse, nativeCelInputError, usesCelIdentifier } from "./cel";
 import { NAMESPACE_NAME, namespaceInputIndeterminate, namespaceLabelMatch, rememberNamespace, type NamespaceSnapshots } from "./namespace-context";
 import { evaluateLiteralConditions } from "./deny-conditions";
@@ -289,12 +289,37 @@ function celChecks(
   variables: unknown[],
   ctx: Record<string, unknown>,
   fallback: string,
+  lazyVariables = false,
 ): RunOut {
   try {
     const vars: Obj = {};
     ctx["variables"] = vars;
-    for (const v of variables) {
-      if (isObj(v)) vars[str(v["name"])] = celEval(str(v["expression"]), ctx);
+    let evaluating = variables.length;
+    for (const [index, v] of variables.entries()) {
+      if (!isObj(v)) continue;
+      const name = str(v["name"]);
+      const evaluate = () => celEval(str(v["expression"]), ctx);
+      if (!lazyVariables) {
+        vars[name] = evaluate();
+        continue;
+      }
+      // Kyverno resolves variables only when referenced, using declarations above them.
+      let cached: { value: unknown } | undefined;
+      Object.defineProperty(vars, name, {
+        enumerable: true,
+        get() {
+          if (index >= evaluating) throw new Error(`Variable referenced before declaration: ${name}`);
+          if (cached) return cached.value;
+          const previous = evaluating;
+          evaluating = index;
+          try {
+            cached = { value: evaluate() };
+            return cached.value;
+          } finally {
+            evaluating = previous;
+          }
+        },
+      });
     }
     for (const v of validations) {
       if (!isObj(v)) continue;
@@ -338,11 +363,42 @@ function invalidRuleSelector(rule: Obj): string | null {
   return null;
 }
 
+// Kyverno v1.19.1 computes classic autogen eligibility over the whole policy,
+// not independently per rule. Namespace selectors do not disable autogen.
+function classicAutogenEligible(rules: unknown[]): boolean {
+  let needed = false;
+  for (const rule of rules) {
+    if (!isObj(rule)) continue;
+    const mutate = rule["mutate"];
+    if (isObj(rule["generate"]) ||
+        (isObj(mutate) && (str(mutate["patchesJson6902"]) !== "" ||
+          list(mutate["foreach"]).some((item) => isObj(item) && str(item["patchesJson6902"]) !== "")))) return false;
+    for (const key of ["match", "exclude"]) {
+      const block = rule[key];
+      if (!isObj(block)) continue;
+      for (const filter of [block, ...list(block["any"]), ...list(block["all"])]) {
+        if (!isObj(filter) || !isObj(filter["resources"])) continue;
+        const resources = filter["resources"];
+        const kinds = strings(resources["kinds"]);
+        if (str(resources["name"]) !== "" || list(resources["names"]).length > 0 ||
+            resources["selector"] != null || resources["annotations"] != null ||
+            (kinds.length > 1 && kinds.includes("Pod"))) return false;
+        if (kinds.some((kind) => kind === "Pod" || kind === "CronJob" || CONTROLLERS.includes(kind))) needed = true;
+      }
+    }
+  }
+  return needed;
+}
+
 function unitsFromKyvernoV1(doc: Obj): Unit[] {
   const policy = nameOf(doc) || "policy";
   const spec = isObj(doc["spec"]) ? doc["spec"] : {};
   const home = kindOf(doc) === "Policy" ? str(dig(doc, "metadata", "namespace"), "default") : null;
-  const autogen = dig(doc, "metadata", "annotations", "pod-policies.kyverno.io/autogen-controllers") !== "none";
+  const controllers = dig(doc, "metadata", "annotations", "pod-policies.kyverno.io/autogen-controllers");
+  const selected = typeof controllers === "string" ? controllers.split(",") : [];
+  const annotationError = controllers !== undefined &&
+    (typeof controllers !== "string" || selected.includes("all"));
+  const autogen = !selected.includes("none") && classicAutogenEligible(list(spec["rules"]));
   const units: Unit[] = [];
   const policyActionOverride = hasNonemptyField(spec["validationFailureActionOverrides"])
     ? "spec.validationFailureActionOverrides"
@@ -367,10 +423,12 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
     const target = (o: Obj, ns: string, env: Env, pods: boolean) => {
       if (home !== null && (ns !== home || kindOf(o) === "Namespace")) return null;
       const direct = scoped(o, ns, env);
-      const view = !direct && pods && autogen ? podView(o) : null;
+      const canAutogen = autogen && (controllers === undefined || annotationError || selected.includes(kindOf(o)));
+      const view = !direct && pods && canAutogen ? podView(o) : null;
       const matched = direct ?? (view ? scoped(view, ns, env) : null);
       if (!matched) return null;
       const unresolved = () => UNRESOLVED as unknown;
+      if (annotationError) return { ...matched, scopeError: unsupported("metadata.annotations: autogen-controllers"), resolve: unresolved };
       if (matched.scopeError) return { ...matched, resolve: unresolved };
       if (env.exceptions.length) {
         const effectiveRule = direct ? name : `${kindOf(o) === "CronJob" ? "autogen-cronjob" : "autogen"}-${name}`;
@@ -417,8 +475,6 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
               const api = kind === "Job" || kind === "CronJob" ? "batch/v1" : kind === "ReplicationController" ? "v1" : "apps/v1";
               const view = podView(obj);
               if (!view || obj["apiVersion"] !== api) return unsupported("validate.podSecurity: Pod template");
-              const controllers = dig(doc, "metadata", "annotations", "pod-policies.kyverno.io/autogen-controllers");
-              if (o !== obj && controllers !== undefined && controllers !== "all") return unsupported("validate.podSecurity: autogen-controllers");
               return evaluatePodSecurity(validate["podSecurity"], view);
             }
             return evaluatePodSecurity(validate["podSecurity"], o);
@@ -457,10 +513,15 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           const resolvedPatterns = match.resolve(patterns);
           if (!Array.isArray(resolvedPatterns)) return unsupported("{{ variables }}");
           let where: string | null = null;
+          let skipped = 0;
           for (const p of resolvedPatterns) {
             const r = matchPattern(o, p);
-            if (r.ok) return { status: "pass", message: PASS };
+            if (r.status === "pass") return { status: "pass", message: PASS };
+            if (r.status === "skip") skipped++;
             where ??= r.path;
+          }
+          if (skipped > 0 && skipped === resolvedPatterns.length) {
+            return { status: "skipped", message: l("Điều kiện anchor không khớp.", "Anchor condition did not match.") };
           }
           const at = where ? ` (${where})` : "";
           return {
@@ -556,11 +617,13 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
 
     const verify = list(rule["verifyImages"]).filter(isObj);
     if (verify.length) {
+      const actions = new Set(verify.map((entry) => toAction(entry["failureAction"] ?? spec["validationFailureAction"])));
+      const mixedActions = actions.size > 1;
       units.push({
         policy,
         rule: name,
         type: "verifyImages",
-        action: policyActionOverride ? null : toAction(verify[0]?.["failureAction"] ?? spec["validationFailureAction"]),
+        action: policyActionOverride || mixedActions ? null : toAction(verify[0]?.["failureAction"] ?? spec["validationFailureAction"]),
         run: (obj, ns, env) => {
           const match = target(obj, ns, env, true);
           if (!match) return null;
@@ -573,14 +636,15 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           ]);
           const checked = imagesOf(o).filter((img) => refs.some((r) => glob(r, img)));
           if (!checked.length) return null;
+          if (mixedActions) return unsupported("verifyImages mixed failureActions");
           const unsigned = checked.filter((img) => !env.signed.some((s) => glob(s, img)));
           if (!unsigned.length)
-            return { status: "pass", message: l("Chữ ký image hợp lệ.", "Image signatures are valid.") };
+            return { status: "pass", message: l("Giả định image đã ký theo dữ liệu mẫu; chưa xác minh chữ ký.", "Assumed signed from fixture data; no signature was verified.") };
           return {
             status: "fail",
             message: l(
-              `Image không có chữ ký hợp lệ: ${unsigned.join(", ")}`,
-              `No valid signature for: ${unsigned.join(", ")}`,
+              `Dữ liệu mẫu chưa đánh dấu đã ký (không xác minh chữ ký): ${unsigned.join(", ")}`,
+              `Fixture does not mark these images as signed (no signature was verified): ${unsigned.join(", ")}`,
             ),
           };
         },
@@ -592,29 +656,47 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
 
 // ---------- CEL policies: ValidatingPolicy, NamespacedValidatingPolicy, ValidatingAdmissionPolicy ----------
 
-function resourceRuleMatches(rule: unknown, o: Obj): boolean {
+function resourceRuleMatches(rule: unknown, o: Obj, env: Env, exact: boolean): FilterMatch {
   if (!isObj(rule)) return false;
-  const groups = strings(rule["apiGroups"]);
-  if (groups.length && !groups.includes("*") && !groups.includes(groupOf(o))) return false;
+  const info = gvr(o["apiVersion"], o["kind"], env.paramDocs);
   const resources = strings(rule["resources"]);
-  const mine = plural(kindOf(o));
-  if (resources.length && !resources.some((r) => r === "*" || r === "*/*" || r.split("/")[0] === mine)) return false;
+  const mine = info?.[0] ?? plural(kindOf(o));
+  // The simulated request is a root CREATE, not pods/status, pods/* or */status.
+  if (resources.length && !resources.some((r) => r === "*" || r === "*/*" || r === mine)) return false;
   const ops = strings(rule["operations"]);
   if (ops.length && !ops.includes("*") && !ops.includes("CREATE")) return false;
   const names = strings(rule["resourceNames"]);
-  return !names.length || names.includes(nameOf(o));
+  if (names.length && !names.includes(nameOf(o))) return false;
+  const scope = rule["scope"];
+  if (scope !== undefined && scope !== "*") {
+    if (scope !== "Namespaced" && scope !== "Cluster") return "resourceRules.scope";
+    if (info && scope !== (info[1] ? "Cluster" : "Namespaced")) return false;
+  }
+  const groups = strings(rule["apiGroups"]);
+  const versions = strings(rule["apiVersions"]);
+  const version = str(o["apiVersion"]).split("/").pop() ?? "";
+  if ((groups.length && !groups.includes("*") && !groups.includes(groupOf(o))) ||
+      (versions.length && !versions.includes("*") && !versions.includes(version))) {
+    return exact ? false : "matchPolicy: Equivalent (API conversion)";
+  }
+  return !info && scope !== undefined && scope !== "*" ? "resourceRules.scope: resource discovery" : true;
 }
 
 function constraintsMatch(mc: unknown, o: Obj, ns: string, env: Env, ignoreInvalidSelectors = false): FilterMatch {
   if (!isObj(mc)) return true;
+  const exact = mc["matchPolicy"] === "Exact";
   const rules = list(mc["resourceRules"]);
-  if (rules.length && !rules.some((r) => resourceRuleMatches(r, o))) return false;
-  if (list(mc["excludeResourceRules"]).some((r) => resourceRuleMatches(r, o))) return false;
+  const includes = rules.map((r) => resourceRuleMatches(r, o, env, exact));
+  const excludes = list(mc["excludeResourceRules"]).map((r) => resourceRuleMatches(r, o, env, exact));
+  const unknown = (x: FilterMatch): x is string => typeof x === "string";
+  if ((rules.length && includes.every((match) => match === false)) || excludes.includes(true)) return false;
   const objectSelector = mc["objectSelector"];
   if (objectSelector !== undefined && !(ignoreInvalidSelectors && invalidSelectorExpression(objectSelector) !== null) &&
       !matchSelector(objectSelector, labelsOf(o))) return false;
   const namespaceSelector = mc["namespaceSelector"];
-  return namespaceSelector === undefined ? true : matchKyvernoNamespace(namespaceSelector, o, ns, env, ignoreInvalidSelectors, true);
+  const namespaceMatch = namespaceSelector === undefined ? true : matchKyvernoNamespace(namespaceSelector, o, ns, env, ignoreInvalidSelectors, true);
+  if (namespaceMatch === false) return false;
+  return (!includes.includes(true) ? includes.find(unknown) : undefined) ?? excludes.find(unknown) ?? namespaceMatch;
 }
 
 /** Only settle unknown Namespace inputs with a condition independent of all CEL data. */
@@ -726,17 +808,23 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
           ? null : unsupported("namespaceObject: conflicting Namespace labels");
 
       const ctx = celContext(o, ns, env);
-      try {
-        for (const c of list(spec["matchConditions"])) {
-          if (isObj(c) && celEval(str(c["expression"]), ctx) !== true) return null;
+      let conditionError: string | undefined;
+      for (const c of list(spec["matchConditions"])) {
+        if (!isObj(c)) continue;
+        try {
+          const match = celEval(str(c["expression"]), ctx);
+          // A false condition skips the policy even if an earlier condition errored.
+          if (match === false) return null;
+          if (match !== true) conditionError ??= "expected boolean";
+        } catch (e) {
+          conditionError ??= celError(e);
         }
-      } catch (e) {
-        return {
-          status: "error",
-          message: l(`matchConditions lỗi: ${celError(e)}`, `matchConditions failed: ${celError(e)}`),
-        };
       }
-      return celChecks(list(spec["validations"]), list(spec["variables"]), ctx, "");
+      if (conditionError !== undefined) return {
+        status: "error",
+        message: l(`matchConditions lỗi: ${conditionError}`, `matchConditions failed: ${conditionError}`),
+      };
+      return celChecks(list(spec["validations"]), list(spec["variables"]), ctx, "", true);
     },
   };
 }

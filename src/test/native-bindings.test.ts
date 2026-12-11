@@ -124,6 +124,16 @@ describe("static admission attachments", () => {
       expect(simulate([vap(), bind(extra)]).row.outcome).toBe("unknown");
     }
   });
+  it.each([
+    ["params == null", "passed"],
+    ["params != null", "blocked"],
+  ])("binds null params when paramRef is omitted: %s", (expression, outcome) => {
+    const policy = vap({
+      paramKind: { apiVersion: "v1", kind: "ConfigMap" },
+      validations: [{ expression }],
+    });
+    expect(simulate([policy, bind()]).row.outcome).toBe(outcome);
+  });
   it("reports a missing parameter; resolves by GVK/name/namespace using either buffer", () => {
     const policy = vap({
       paramKind: { apiVersion: "v1", kind: "ConfigMap" },
