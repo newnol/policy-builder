@@ -114,7 +114,7 @@ pinned exception only `test/exception-labels` changes from an Audit finding to
 Pass; the label is still absent. These are simulated rule outcomes, not
 admission decisions or a claim about cluster configuration. The fixed fixture
 results were verified with the official offline Kyverno CLI v1.19.1 for both
-the untouched upstream fixtures and the hardened demo inputs. The wider
+the untouched upstream fixtures and the hardened demo inputs.
 The isolated example still does not load workspace exceptions.
 
 Open **Examples → Compare sample exceptions: require-labels**, then choose
@@ -133,4 +133,4 @@ Kyverno CEL uses only explicit `context.request.userInfo` for caller identity an
 
 Classic `verifyImages` with cryptographic, digest, or image exclusion configuration is **Not simulated** for potentially matching images. A legacy fixture containing only image references and an action can illustrate `signedImages` assumptions; it does not verify signatures, digests, or attestations.
 
-For Kyverno CEL policies, offline helper support includes quantity parsing/comparison and integer arithmetic, registry/repository/tag for ordinary tag-based image references, and the scalar-list `sets.contains`, `sets.equivalent` and `sets.intersects` helpers. Digest references, non-scalar set comparisons, URL/regex extraction/IP/CIDR extensions and live helpers such as `http.*` and `resource.*` are not simulated. This is a bounded Kyverno 1.20.0 subset, not a Kubernetes CEL API replacement.
+For Kyverno CEL policies, offline helper support includes quantity parsing/comparison and integer arithmetic, registry/repository/tag for ordinary tag-based image references, and the scalar-list `sets.contains`, `sets.equivalent` and `sets.intersects` helpers. It also supports common `isURL`/`url` parsing and scheme/hostname/port/escaped-path accessors without network I/O. Digest references, non-scalar set comparisons, uncommon URL forms, regex extraction and IP/CIDR extensions and live helpers such as `http.*` and `resource.*` are not simulated. This is a bounded Kyverno 1.20.0 subset, not a Kubernetes CEL API replacement.

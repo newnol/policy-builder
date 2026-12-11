@@ -1,3 +1,5 @@
+import { registerURL } from "./cel-url";
+
 import type { Environment } from "@marcbachmann/cel-js";
 
 class Quantity {
@@ -106,5 +108,6 @@ export function registerKyvernoOfflineHelpers(env: Environment): Environment {
     a.every(value => b.some(entry => scalarEqual(entry, value))));
   env.registerFunction("CelSets.intersects(list, list): bool", (_: CelSets, a: unknown[], b: unknown[]) =>
     b.some(value => a.some(entry => scalarEqual(entry, value))));
+  registerURL(env);
   return env;
 }
