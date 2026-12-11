@@ -363,11 +363,42 @@ function invalidRuleSelector(rule: Obj): string | null {
   return null;
 }
 
+// Kyverno v1.19.1 computes classic autogen eligibility over the whole policy,
+// not independently per rule. Namespace selectors do not disable autogen.
+function classicAutogenEligible(rules: unknown[]): boolean {
+  let needed = false;
+  for (const rule of rules) {
+    if (!isObj(rule)) continue;
+    const mutate = rule["mutate"];
+    if (isObj(rule["generate"]) ||
+        (isObj(mutate) && (str(mutate["patchesJson6902"]) !== "" ||
+          list(mutate["foreach"]).some((item) => isObj(item) && str(item["patchesJson6902"]) !== "")))) return false;
+    for (const key of ["match", "exclude"]) {
+      const block = rule[key];
+      if (!isObj(block)) continue;
+      for (const filter of [block, ...list(block["any"]), ...list(block["all"])]) {
+        if (!isObj(filter) || !isObj(filter["resources"])) continue;
+        const resources = filter["resources"];
+        const kinds = strings(resources["kinds"]);
+        if (str(resources["name"]) !== "" || list(resources["names"]).length > 0 ||
+            resources["selector"] != null || resources["annotations"] != null ||
+            (kinds.length > 1 && kinds.includes("Pod"))) return false;
+        if (kinds.some((kind) => kind === "Pod" || kind === "CronJob" || CONTROLLERS.includes(kind))) needed = true;
+      }
+    }
+  }
+  return needed;
+}
+
 function unitsFromKyvernoV1(doc: Obj): Unit[] {
   const policy = nameOf(doc) || "policy";
   const spec = isObj(doc["spec"]) ? doc["spec"] : {};
   const home = kindOf(doc) === "Policy" ? str(dig(doc, "metadata", "namespace"), "default") : null;
-  const autogen = dig(doc, "metadata", "annotations", "pod-policies.kyverno.io/autogen-controllers") !== "none";
+  const controllers = dig(doc, "metadata", "annotations", "pod-policies.kyverno.io/autogen-controllers");
+  const selected = typeof controllers === "string" ? controllers.split(",") : [];
+  const annotationError = controllers !== undefined &&
+    (typeof controllers !== "string" || selected.includes("all"));
+  const autogen = !selected.includes("none") && classicAutogenEligible(list(spec["rules"]));
   const units: Unit[] = [];
   const policyActionOverride = hasNonemptyField(spec["validationFailureActionOverrides"])
     ? "spec.validationFailureActionOverrides"
@@ -392,10 +423,12 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
     const target = (o: Obj, ns: string, env: Env, pods: boolean) => {
       if (home !== null && (ns !== home || kindOf(o) === "Namespace")) return null;
       const direct = scoped(o, ns, env);
-      const view = !direct && pods && autogen ? podView(o) : null;
+      const canAutogen = autogen && (controllers === undefined || annotationError || selected.includes(kindOf(o)));
+      const view = !direct && pods && canAutogen ? podView(o) : null;
       const matched = direct ?? (view ? scoped(view, ns, env) : null);
       if (!matched) return null;
       const unresolved = () => UNRESOLVED as unknown;
+      if (annotationError) return { ...matched, scopeError: unsupported("metadata.annotations: autogen-controllers"), resolve: unresolved };
       if (matched.scopeError) return { ...matched, resolve: unresolved };
       if (env.exceptions.length) {
         const effectiveRule = direct ? name : `${kindOf(o) === "CronJob" ? "autogen-cronjob" : "autogen"}-${name}`;
@@ -442,8 +475,6 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
               const api = kind === "Job" || kind === "CronJob" ? "batch/v1" : kind === "ReplicationController" ? "v1" : "apps/v1";
               const view = podView(obj);
               if (!view || obj["apiVersion"] !== api) return unsupported("validate.podSecurity: Pod template");
-              const controllers = dig(doc, "metadata", "annotations", "pod-policies.kyverno.io/autogen-controllers");
-              if (o !== obj && controllers !== undefined && controllers !== "all") return unsupported("validate.podSecurity: autogen-controllers");
               return evaluatePodSecurity(validate["podSecurity"], view);
             }
             return evaluatePodSecurity(validate["podSecurity"], o);

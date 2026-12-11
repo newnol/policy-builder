@@ -463,7 +463,7 @@ describe("PSS controller projection", () => {
         spec: { template: tpl },
       }).row.outcome,
     ).toBe("unknown"));
-  it("marks unmodeled autogen controller selection unknown", () =>
+  it("leaves controllers outside the autogen annotation selection out of scope", () =>
     expect(
       check(
         {
@@ -477,7 +477,7 @@ describe("PSS controller projection", () => {
         ["Pod"],
         { "pod-policies.kyverno.io/autogen-controllers": "Job" },
       ).row.outcome,
-    ).toBe("unknown"));
+    ).toBe("unmatched"));
   it("never confuses Pod and container exemptions", () => {
     const resource = pod({
       securityContext: { seLinuxOptions: { role: "custom_r" } },
