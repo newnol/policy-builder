@@ -1,5 +1,5 @@
 import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, stringify } from "yaml";
-import { attachmentProblem, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams, selectorProblem } from "./admission-attachments";
+import { attachmentProblem, gvr, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams, selectorProblem } from "./admission-attachments";
 import { celError, celEval, isCelLiteralFalse, nativeCelInputError, usesCelIdentifier } from "./cel";
 import { NAMESPACE_NAME, namespaceInputIndeterminate, namespaceLabelMatch, rememberNamespace, type NamespaceSnapshots } from "./namespace-context";
 import { evaluateLiteralConditions } from "./deny-conditions";
@@ -617,29 +617,47 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
 
 // ---------- CEL policies: ValidatingPolicy, NamespacedValidatingPolicy, ValidatingAdmissionPolicy ----------
 
-function resourceRuleMatches(rule: unknown, o: Obj): boolean {
+function resourceRuleMatches(rule: unknown, o: Obj, env: Env, exact: boolean): FilterMatch {
   if (!isObj(rule)) return false;
-  const groups = strings(rule["apiGroups"]);
-  if (groups.length && !groups.includes("*") && !groups.includes(groupOf(o))) return false;
+  const info = gvr(o["apiVersion"], o["kind"], env.paramDocs);
   const resources = strings(rule["resources"]);
-  const mine = plural(kindOf(o));
-  if (resources.length && !resources.some((r) => r === "*" || r === "*/*" || r.split("/")[0] === mine)) return false;
+  const mine = info?.[0] ?? plural(kindOf(o));
+  // The simulated request is a root CREATE, not pods/status, pods/* or */status.
+  if (resources.length && !resources.some((r) => r === "*" || r === "*/*" || r === mine)) return false;
   const ops = strings(rule["operations"]);
   if (ops.length && !ops.includes("*") && !ops.includes("CREATE")) return false;
   const names = strings(rule["resourceNames"]);
-  return !names.length || names.includes(nameOf(o));
+  if (names.length && !names.includes(nameOf(o))) return false;
+  const scope = rule["scope"];
+  if (scope !== undefined && scope !== "*") {
+    if (scope !== "Namespaced" && scope !== "Cluster") return "resourceRules.scope";
+    if (info && scope !== (info[1] ? "Cluster" : "Namespaced")) return false;
+  }
+  const groups = strings(rule["apiGroups"]);
+  const versions = strings(rule["apiVersions"]);
+  const version = str(o["apiVersion"]).split("/").pop() ?? "";
+  if ((groups.length && !groups.includes("*") && !groups.includes(groupOf(o))) ||
+      (versions.length && !versions.includes("*") && !versions.includes(version))) {
+    return exact ? false : "matchPolicy: Equivalent (API conversion)";
+  }
+  return !info && scope !== undefined && scope !== "*" ? "resourceRules.scope: resource discovery" : true;
 }
 
 function constraintsMatch(mc: unknown, o: Obj, ns: string, env: Env, ignoreInvalidSelectors = false): FilterMatch {
   if (!isObj(mc)) return true;
+  const exact = mc["matchPolicy"] === "Exact";
   const rules = list(mc["resourceRules"]);
-  if (rules.length && !rules.some((r) => resourceRuleMatches(r, o))) return false;
-  if (list(mc["excludeResourceRules"]).some((r) => resourceRuleMatches(r, o))) return false;
+  const includes = rules.map((r) => resourceRuleMatches(r, o, env, exact));
+  const excludes = list(mc["excludeResourceRules"]).map((r) => resourceRuleMatches(r, o, env, exact));
+  const unknown = (x: FilterMatch): x is string => typeof x === "string";
+  if ((rules.length && includes.every((match) => match === false)) || excludes.includes(true)) return false;
   const objectSelector = mc["objectSelector"];
   if (objectSelector !== undefined && !(ignoreInvalidSelectors && invalidSelectorExpression(objectSelector) !== null) &&
       !matchSelector(objectSelector, labelsOf(o))) return false;
   const namespaceSelector = mc["namespaceSelector"];
-  return namespaceSelector === undefined ? true : matchKyvernoNamespace(namespaceSelector, o, ns, env, ignoreInvalidSelectors, true);
+  const namespaceMatch = namespaceSelector === undefined ? true : matchKyvernoNamespace(namespaceSelector, o, ns, env, ignoreInvalidSelectors, true);
+  if (namespaceMatch === false) return false;
+  return (!includes.includes(true) ? includes.find(unknown) : undefined) ?? excludes.find(unknown) ?? namespaceMatch;
 }
 
 /** Only settle unknown Namespace inputs with a condition independent of all CEL data. */

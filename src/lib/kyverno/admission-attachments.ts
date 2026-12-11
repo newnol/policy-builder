@@ -107,7 +107,7 @@ const builtin: Record<string, [string, boolean]> = Object.fromEntries(
       }),
   ),
 );
-function gvr(api: unknown, kind: unknown, docs: Obj[]): [string, boolean] | undefined {
+export function gvr(api: unknown, kind: unknown, docs: Obj[]): [string, boolean] | undefined {
   const id = `${api}/${kind}`;
   if (Object.hasOwn(builtin, id)) return builtin[id];
   const matches = docs.filter(
