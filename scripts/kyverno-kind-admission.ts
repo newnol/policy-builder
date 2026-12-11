@@ -125,6 +125,64 @@ for (const action of ["Deny", "Warn"] as const) {
     );
   }
 }
+// A ConfigMap surrogate for the pinned Argo policy's oldObject equality:
+// built-in GVK avoids CRD discovery/RBAC delays. Deny makes the result visible
+// in admission; this does not claim that the original Audit report was stored.
+const updateOracleFinding = "update oracle: project cannot change";
+const updateOracleFixture = {
+  apiVersion: "v1",
+  kind: "ConfigMap",
+  metadata: { name: "policy-builder-update-oracle", namespace: "shop" },
+  data: { project: "initial" },
+};
+await applyPolicy(stringify({
+  apiVersion: "policies.kyverno.io/v1",
+  kind: "ValidatingPolicy",
+  metadata: { name: "policy-builder-update-oracle" },
+  spec: {
+    validationActions: ["Deny"],
+    evaluation: { background: { enabled: false } },
+    matchConstraints: { resourceRules: [{
+      apiGroups: [""], apiVersions: ["v1"], operations: ["UPDATE"], resources: ["configmaps"],
+    }] },
+    validations: [{ expression: "object.data.project == oldObject.data.project", message: updateOracleFinding }],
+  },
+}));
+const original = JSON.parse(mustSucceed(["create", "-f", "-", "-o", "json"], stringify(updateOracleFixture)));
+try {
+  if (!original.metadata?.resourceVersion) throw new Error("Missing persisted object resourceVersion");
+  // Exact server-returned resourceVersion plus replace ensures UPDATE, never an
+  // apply/create fallback. The operation is dry-run and cannot persist the edit.
+  const replace = (project: string) => kubectl(["replace", "--dry-run=server", "-f", "-", "-o", "name"],
+    stringify({
+      ...original,
+      metadata: { ...original.metadata, labels: { "oracle-fixture": "edited" } },
+      data: { ...original.data, project },
+    }));
+  const until = Date.now() + 60_000;
+  for (;;) {
+    const changed = replace("changed");
+    if (changed.status !== 0 && changed.stderr.includes(updateOracleFinding)) break;
+    if (changed.status !== 0 || Date.now() >= until) {
+      throw new Error(`Changed-field UPDATE was not rejected by the expected rule: ${changed.stderr}`);
+    }
+    await Bun.sleep(750);
+  }
+  checks += 1;
+  const unchanged = replace("initial");
+  if (unchanged.status !== 0) throw new Error(`Same-field UPDATE was rejected: ${unchanged.stderr}`);
+  checks += 1;
+  // Only test CREATE after the denied UPDATE proves the webhook is active.
+  mustSucceed(["create", "--dry-run=server", "-f", "-", "-o", "name"], stringify({
+    ...updateOracleFixture,
+    metadata: { ...updateOracleFixture.metadata, name: "policy-builder-create-oracle" },
+    data: { project: "different" },
+  }));
+  checks += 1;
+  console.log("UPDATE oldObject oracle: changed field denied, unchanged field and CREATE allowed");
+} finally {
+  mustSucceed(["delete", "configmap", updateOracleFixture.metadata.name, "-n", "shop", "--ignore-not-found"]);
+}
 console.log(
-  `${checks} Kubernetes API dry-run assertions passed. No Pods or ConfigMaps were persisted.`,
+  `${checks} Kubernetes API dry-run assertions passed. The temporary ConfigMap baseline was removed.`,
 );
