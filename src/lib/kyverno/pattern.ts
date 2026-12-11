@@ -63,6 +63,27 @@ export function matchScalar(value: unknown, pattern: unknown): boolean {
 type Walk = "pass" | "fail" | "skip";
 const ANCHOR = /^(=|X|\^|\+|<)?\((.+)\)$/;
 
+/** Classic validation shapes we cannot yet evaluate with reliable upstream parity. */
+export function unsupportedValidationPattern(pattern: unknown): string | undefined {
+  if (Array.isArray(pattern)) {
+    if (pattern.length > 1 && pattern.some((entry) => isObj(entry) || Array.isArray(entry))) {
+      return "multiple complex array entries";
+    }
+    return pattern.map(unsupportedValidationPattern).find(Boolean);
+  }
+  if (isObj(pattern)) {
+    if (Object.keys(pattern).some((key) => ANCHOR.exec(key)?.[1] === "<")) return "global anchor";
+    return Object.values(pattern).map(unsupportedValidationPattern).find(Boolean);
+  }
+  if (typeof pattern === "string") {
+    for (const term of pattern.split(/[|&]/).map((value) => value.trim())) {
+      if (/^[<>]/.test(term)) return "ordered comparison";
+      if (/^!?[+-]?(?:\d|\.\d)[^-]*-[+-]?(?:\d|\.\d)/.test(term)) return "range";
+    }
+  }
+  return undefined;
+}
+
 function walk(res: unknown, pat: unknown, path: string, out: { path: string | null }): Walk {
   const fail = (p: string): Walk => {
     out.path ??= p;

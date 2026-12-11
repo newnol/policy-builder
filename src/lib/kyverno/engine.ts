@@ -5,7 +5,7 @@ import { NAMESPACE_NAME, namespaceInputIndeterminate, namespaceLabelMatch, remem
 import { evaluateLiteralConditions } from "./deny-conditions";
 import { prepareStaticRule, staticInputs, substituteStatic, UNRESOLVED, type StaticInputs } from "./static-context";
 import { evaluatePodSecurity } from "./pod-security";
-import { glob, invalidSelectorExpression, isObj, matchPattern, matchSelector, strategicMerge, type MergeChange } from "./pattern";
+import { glob, invalidSelectorExpression, isObj, matchPattern, matchSelector, unsupportedValidationPattern, strategicMerge, type MergeChange } from "./pattern";
 import type {
   Action,
   EngineError,
@@ -514,12 +514,19 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           if (!Array.isArray(resolvedPatterns)) return unsupported("{{ variables }}");
           let where: string | null = null;
           let skipped = 0;
+          let unsupportedPattern: string | undefined;
           for (const p of resolvedPatterns) {
+            const reason = unsupportedValidationPattern(p);
+            if (reason) {
+              unsupportedPattern ??= reason;
+              continue;
+            }
             const r = matchPattern(o, p);
             if (r.status === "pass") return { status: "pass", message: PASS };
             if (r.status === "skip") skipped++;
             where ??= r.path;
           }
+          if (unsupportedPattern) return unsupported(`validate.pattern (${unsupportedPattern})`);
           if (skipped > 0 && skipped === resolvedPatterns.length) {
             return { status: "skipped", message: l("Điều kiện anchor không khớp.", "Anchor condition did not match.") };
           }
