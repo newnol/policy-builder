@@ -353,10 +353,10 @@ const celContext = (o: Obj, ns: string, env: Env): Record<string, unknown> => {
   };
 };
 
-function evaluateKyvernoCel(expression: string, ctx: Record<string, unknown>): unknown {
+function evaluateKyvernoCel(expression: string, ctx: Record<string, unknown>, allowOfflineHelpers = true): unknown {
   const issue = kyvernoCelInputError(expression, (ctx["request"] as Obj)["userInfo"] !== undefined, "namespaceObject" in ctx);
   if (issue) throw new Error(issue);
-  return celEval(expression, ctx);
+  return celEval(expression, ctx, allowOfflineHelpers);
 }
 
 function invalidRuleSelector(rule: Obj): string | null {
@@ -501,7 +501,7 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           if (isObj(validate["cel"])) {
             const cel = validate["cel"];
             const ctx = celContext(o, ns, env);
-            return celChecks(list(cel["expressions"]), list(cel["variables"]), ctx, message, false, evaluateKyvernoCel);
+            return celChecks(list(cel["expressions"]), list(cel["variables"]), ctx, message, false, (expression, context) => evaluateKyvernoCel(expression, context, false));
           }
           const patterns =
             validate["pattern"] !== undefined

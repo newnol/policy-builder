@@ -1,4 +1,4 @@
-import { celError, celEval, usesCelIdentifier } from "./cel";
+import { celError, celEval, kyvernoCelInputError, usesCelIdentifier } from "./cel";
 import { isObj } from "./pattern";
 
 const str = (value: unknown, fallback = "") => typeof value === "string" ? value : fallback;
@@ -51,6 +51,9 @@ export function resolveCelExceptions(
           conditionError ??= "missing or ambiguous Namespace snapshot";
           continue;
         }
+        const caller = isObj(ctx["request"]) && ctx["request"]["userInfo"] !== undefined;
+        const missingInput = kyvernoCelInputError(c["expression"], caller, "namespaceObject" in ctx);
+        if (missingInput) { conditionError ??= missingInput; continue; }
         const result = celEval(c["expression"], ctx, true);
         if (result === false) { matches = false; break; }
         if (result !== true) conditionError ??= "non-boolean match condition";
