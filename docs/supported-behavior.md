@@ -55,7 +55,7 @@ admission:
         - { name: app, image: example.invalid/app:1 }
 ```
 
-The before and after objects must identify the same resource. If the scope of a custom resource is unknown, include its served CRD in **Context**. CEL sees the after manifest as `object`, the before manifest as `oldObject`, and `request.operation` as `UPDATE`. Missing or ambiguous inputs produce an input error instead of falling back to CREATE. This is a pure browser evaluation; it does not run API validation, defaulting, conversion, other admission controllers, or any live lookups. Classic Kyverno, native ValidatingAdmissionPolicy, and PSA are not evaluated as if they supported this UPDATE mode. See the [Argo CD example](examples/argo-project-update/README.md).
+The before and after objects must identify the same resource. If both include a UID, it must also match; a changed resourceVersion is allowed. If the scope of a custom resource is unknown, include its served CRD in **Context**. CEL sees the after manifest as `object`, the before manifest as `oldObject`, and `request.operation` as `UPDATE`. Missing or ambiguous inputs produce an input error instead of falling back to CREATE. This is a pure browser evaluation; it does not run API validation, defaulting, conversion, other admission controllers, or any live lookups. Classic Kyverno, native ValidatingAdmissionPolicy, and PSA are not evaluated as if they supported this UPDATE mode. See the [Argo CD example](examples/argo-project-update/README.md).
 
 ## Kubernetes native ValidatingAdmissionPolicy
 

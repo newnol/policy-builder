@@ -100,6 +100,14 @@ describe("Kyverno CEL root UPDATE", () => {
     expect(result(targeted, stringify(custom), admission + "---\n" + stringify(crd)).outcome).toBe("passed");
   });
 
+  it("rejects recreated objects with different UIDs but accepts a new resourceVersion", () => {
+    const before = { ...prior, metadata: { ...prior.metadata, uid: "old-uid", resourceVersion: "100" } };
+    const after = { ...prior, metadata: { ...prior.metadata, uid: "new-uid", resourceVersion: "101" } };
+    const contextYaml = stringify({ admission: { operation: "UPDATE", oldObject: before } });
+    expect(evaluate(policy(), stringify(after), contextYaml).ok).toBe(false);
+    expect(result(policy(), stringify({ ...after, metadata: { ...after.metadata, uid: "old-uid" } }), contextYaml).outcome).toBe("passed");
+  });
+
   it("does not expose oldObject as a request member", () => {
     const p = policy(undefined, { validations: [{ expression: "request.oldObject == oldObject" }] });
     expect(result(p).outcome).toBe("unknown");
