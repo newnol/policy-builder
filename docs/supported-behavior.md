@@ -39,6 +39,24 @@ The browser simulator implements a subset of Kyverno admission semantics. The fi
 | `validationActions` Deny / Audit / Warn         | Supported |                          |
 | `variables` + `expression` evaluation           | Partial   | Same CEL subset as above |
 
+## Offline UPDATE for Kyverno CEL validating policies
+
+Without an `admission` document, the workspace models CREATE as before. To model a root UPDATE, put exactly one after manifest in **Resources** and put one document like the following in **Context**:
+
+```yaml
+admission:
+  operation: UPDATE
+  oldObject:
+    apiVersion: v1
+    kind: Pod
+    metadata: { name: example, namespace: demo }
+    spec:
+      containers:
+        - { name: app, image: example.invalid/app:1 }
+```
+
+The before and after objects must identify the same resource. If the scope of a custom resource is unknown, include its served CRD in **Context**. CEL sees the after manifest as `object`, the before manifest as `oldObject`, and `request.operation` as `UPDATE`. Missing or ambiguous inputs produce an input error instead of falling back to CREATE. This is a pure browser evaluation; it does not run API validation, defaulting, conversion, other admission controllers, or any live lookups. Classic Kyverno, native ValidatingAdmissionPolicy, and PSA are not evaluated as if they supported this UPDATE mode. See the [Argo CD example](examples/argo-project-update/README.md).
+
 ## Kubernetes native ValidatingAdmissionPolicy
 
 A native v1 policy is **inactive without a binding** in the pasted inputs. Put bindings in the policy or context buffer. For a simulated root CREATE, a resource must satisfy both the policy’s `matchConstraints` and the binding’s optional `matchResources`. Each binding supplies its own actions, never the VAP itself. If a binding omits `paramRef` while the policy declares `paramKind`, CEL receives `params: null`. For multiple actions there is one result row per action; a failed Deny blocks. A binding that does not select the resource contributes no rows. A definitively false CEL match condition skips the policy even when another match condition has an evaluation error. If no condition is false, an evaluation error remains “not simulated”; the simulator does not model the API server’s failurePolicy decision.
@@ -93,7 +111,7 @@ Policies are vendored from [kyverno/policies at 39ad3ce](https://github.com/kyve
 
 **CEL PolicyException:** supply it in workspace policy or context YAML. For Kyverno `ValidatingPolicy` and `NamespacedValidatingPolicy`, the simulator matches `policyRefs` by kind and name and evaluates exception `matchConditions` against the simulated request. No matching exception means empty `exceptions.allowedValues` and `exceptions.allowedImages`. Matches add `spec.allowedValues` and `spec.images`; a match with neither value list populated skips the policy (or reports pass when explicitly configured). Unsupported fields (including expiry and evaluation mode), ambiguous context and unsupported matching expressions are not treated as a grant. The workspace does not establish whether the live cluster has enabled or authorized these exceptions.
 
-Only ordinary CREATE is simulated. UPDATE, subresources (including ephemeral-container updates), real request identity, live lookups and exception admission behavior are not covered by these examples. Deployment controls, policy-level exception data and non-CREATE behavior need separate upstream validation. The [pack matrix](../src/test/fixtures/pack-matrix.ts) records the expected outcomes without rewriting the upstream YAML.
+The pack fixtures above use ordinary CREATE. The separate [Argo CD UPDATE walkthrough](examples/argo-project-update/README.md) shows the explicit single-resource UPDATE model. Subresources (including ephemeral-container updates), real request identity, live lookups and live exception admission behavior are not covered. Deployment controls, policy-level exception data and non-CREATE behavior need separate upstream validation. The [pack matrix](../src/test/fixtures/pack-matrix.ts) records the expected outcomes without rewriting the upstream YAML.
 
 ### Pinned Require Labels demo evaluator
 

@@ -1,0 +1,26 @@
+# The CRD describes the served type for offline matching only.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: applications.argoproj.io
+spec:
+  group: argoproj.io
+  names:
+    kind: Application
+    plural: applications
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+---
+admission:
+  operation: UPDATE
+  oldObject:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Application
+    metadata:
+      name: demo
+      namespace: argocd
+    spec:
+      project: default
