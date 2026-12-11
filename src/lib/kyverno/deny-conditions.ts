@@ -204,7 +204,8 @@ export function evaluateLiteralConditions(conditions: unknown): Verdict {
 /** Messages from true conditions, in authored order, after the group is known to deny. */
 export function matchedDenyMessages(conditions: unknown): string[] {
   if (evaluateLiteralConditions(conditions) !== true) return [];
-  const groups = Array.isArray(conditions) ? [conditions] : isObj(conditions) ? Object.values(conditions) : [];
+  if (!Array.isArray(conditions) && !isObj(conditions)) return [];
+  const groups = Array.isArray(conditions) ? [conditions] : Object.values(conditions);
   return groups.flatMap((group) => Array.isArray(group)
     ? group.flatMap((entry) => isObj(entry) && condition(entry) === true &&
         typeof entry["message"] === "string" && entry["message"].trim() ? [entry["message"]] : [])
