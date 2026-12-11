@@ -149,13 +149,13 @@ export function findSavedEvidenceRuleSource(
   if (rule.type !== "validate" || (rule.status !== "pass" && rule.status !== "fail")) return null;
   try {
     const documents = savedDocuments(applied, disabled);
-    const candidates = rule.evidence
+    const candidates = rule.evidence?.kind === "cel"
       ? documents.filter((doc) => doc.entry.role === "policy" && doc.name === rule.policy &&
           (isNativePolicy(doc.object) || hasCompetingRule(doc, rule)))
       : documents.filter(({ entry, name }) => entry.role === "policy" && name === rule.policy);
     const [candidate] = candidates;
     if (candidates.length !== 1 || !candidate || !stillSaved(candidate.entry, drafts)) return null;
-    if (rule.evidence) {
+    if (rule.evidence?.kind === "cel") {
       const spec = candidate.node?.get("spec", true);
       if (!isMap(spec) || rawDocumentName(candidate.object) !== rule.policy) return null;
       let validations;

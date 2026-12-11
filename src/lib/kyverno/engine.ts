@@ -3,7 +3,7 @@ import { attachmentProblem, gvr, nativeNamespace, bindingActions, bindingSpec, e
 import { celError, celEval, isCelLiteralFalse, nativeCelInputError, kyvernoCelInputError, usesCelIdentifier } from "./cel";
 import { isCelException, resolveCelExceptions } from "./cel-exceptions";
 import { NAMESPACE_NAME, namespaceInputIndeterminate, namespaceLabelMatch, rememberNamespace, type NamespaceSnapshots } from "./namespace-context";
-import { evaluateLiteralConditions } from "./deny-conditions";
+import { evaluateLiteralConditions, matchedDenyMessages } from "./deny-conditions";
 import { prepareStaticRule, staticInputs, substituteStatic, UNRESOLVED, type StaticInputs } from "./static-context";
 import { evaluatePodSecurity } from "./pod-security";
 import { classicContainerGlobal, glob, invalidSelectorExpression, isObj, matchPattern, matchSelector, unsupportedValidationPattern, strategicMerge, type MergeChange } from "./pattern";
@@ -505,11 +505,13 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
             if (!isObj(deny) || Object.keys(deny).some((k) => k !== "conditions") || otherForms.some((k) => k in validate)) {
               return unsupported("validate.deny");
             }
-            const hit = evaluateLiteralConditions(deny["conditions"]);
+            const resolvedConditions = match.resolve(deny["conditions"]);
+            const hit = evaluateLiteralConditions(resolvedConditions);
             if (hit === undefined) return unsupported("validate.deny.conditions");
             if (!hit) return { status: "pass", message: PASS };
             return {
               status: "fail",
+              evidence: { kind: "deny", messages: matchedDenyMessages(resolvedConditions) },
               message: message ? same(message) : l("Điều kiện từ chối đã khớp.", "The deny conditions matched."),
             };
           }
@@ -532,8 +534,9 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           if (!Array.isArray(resolvedPatterns)) return unsupported("{{ variables }}");
           let where: string | null = null;
           let skipped = 0;
+          const failures: { index: number; path: string | null }[] = [];
           let unsupportedPattern: string | undefined;
-          for (const p of resolvedPatterns) {
+          for (const [index, p] of resolvedPatterns.entries()) {
             const reason = unsupportedValidationPattern(p, classicContainerGlobal(p)?.entry);
             if (reason) {
               unsupportedPattern ??= reason;
@@ -546,6 +549,7 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
             }
             if (r.status === "pass") return { status: "pass", message: PASS };
             if (r.status === "skip") skipped++;
+            if (r.status === "fail") failures.push({ index, path: r.path });
             where ??= r.path;
           }
           if (unsupportedPattern) return unsupported(`validate.pattern (${unsupportedPattern})`);
@@ -555,6 +559,7 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           const at = where ? ` (${where})` : "";
           return {
             status: "fail",
+            evidence: { kind: validate["pattern"] !== undefined ? "pattern" : "anyPattern", failures },
             message: message
               ? same(`${message}${at}`)
               : l(`Tài nguyên không khớp pattern${at}.`, `The resource does not match the pattern${at}.`),

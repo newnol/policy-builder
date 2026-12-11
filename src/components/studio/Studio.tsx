@@ -1,3 +1,4 @@
+import { RuleEvidenceDetails } from "@/components/scene/RuleEvidenceDetails";
 import { ClientOnly } from "@tanstack/react-router";
 import { WorkspaceRecovery } from "./WorkspaceRecovery";
 import type { RecoverySnapshot } from "@/lib/workspace-recovery";
@@ -1569,7 +1570,7 @@ export function Studio({ lang, onLang }: Props) {
                                 type="button"
                                 className="cursor-pointer truncate text-left font-mono text-xs font-medium underline decoration-dotted underline-offset-2 hover:text-primary"
                                 onClick={() => {
-                                  if (r.evidence) setRuleSourceUnavailable(!jumpToEvidenceSource(r));
+                                  if (r.evidence?.kind === "cel") setRuleSourceUnavailable(!jumpToEvidenceSource(r));
                                   else jumpToRule(r.policy, r.rule);
                                 }}
                               >
@@ -1585,6 +1586,7 @@ export function Studio({ lang, onLang }: Props) {
                               {r.action && (r.type === "validate" || r.type === "verifyImages") ? ` · ${ACTION_LABEL[r.action]}` : ""}
                             </p>
                             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{r.message[lang]}</p>
+                            {r.evidence && <RuleEvidenceDetails evidence={r.evidence} lang={lang} />}
                             {r.changes.map((c) => (
                               <p key={c} className="mt-1 break-all font-mono text-xs text-mutate">
                                 + {c}
