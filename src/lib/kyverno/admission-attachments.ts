@@ -285,11 +285,13 @@ export function resolveParams(
   if (
     !isObj(kind) ||
     typeof kind["apiVersion"] !== "string" ||
-    typeof kind["kind"] !== "string" ||
-    !isObj(ref)
+    typeof kind["kind"] !== "string"
   )
     return "paramKind / paramRef";
+  // The API server binds params to null when this binding omits paramRef.
+  if (ref === undefined) return [null];
   if (
+    !isObj(ref) ||
     !only(ref, ["name", "selector", "namespace", "parameterNotFoundAction"]) ||
     (ref["parameterNotFoundAction"] !== undefined &&
       !["Deny", "Allow"].includes(String(ref["parameterNotFoundAction"]))) ||
