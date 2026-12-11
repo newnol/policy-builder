@@ -69,3 +69,26 @@ export function nativeCelInputError(expression: string): string | null {
     return `native CEL expression: ${celError(e)}`;
   }
 }
+
+
+/** Guard admission data even when CEL presence checks would otherwise return false. */
+export function kyvernoCelInputError(expression: string, userInfo: boolean, namespaceObject: boolean): string | null {
+  if (!namespaceObject && usesCelIdentifier(expression, "namespaceObject")) return "namespaceObject: missing or ambiguous Namespace input";
+  const usesIdentity = (node: unknown): boolean => {
+    if (Array.isArray(node)) return node.some(usesIdentity);
+    if (!node || typeof node !== "object" || !("op" in node) || !("args" in node)) return false;
+    if (node.op === "id") return node.args === "request";
+    if (node.op === "value") return false;
+    if (node.op === "." && Array.isArray(node.args)) {
+      const [base, field] = node.args;
+      if (base?.op === "id" && base.args === "request" && knownRequestFields.has(field)) return false;
+    }
+    return usesIdentity(node.args);
+  };
+  if (userInfo) return null;
+  try {
+    return usesIdentity(environment().parse(expression).ast) ? "request.userInfo: missing caller input or indirect request access" : null;
+  } catch {
+    return null; // The evaluator reports malformed expressions.
+  }
+}

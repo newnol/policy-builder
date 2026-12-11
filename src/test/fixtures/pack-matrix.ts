@@ -41,12 +41,16 @@ export const PACK_MATRIX: MatrixCase[] = [...files.values()].flatMap(({ path, ya
   if (docs.length !== 2 || docs.some((d) => d.errors.length))
     throw new Error(`Invalid pack fixture: ${path}`);
   const resources = docs.map((d) => d.toString());
+  const namespaceContext = (name: string) => slug === "disallow-default-namespace"
+    ? { context: JSON.stringify({ apiVersion: "v1", kind: "Namespace", metadata: { name } }) }
+    : {};
   const matched = slug !== "check-deprecated-apis";
   return [
     {
       name: `pack/${group}/${slug}: compliant`,
       policy,
       resources: resources[0]!,
+      ...namespaceContext("foo"),
       outcome: matched ? "passed" : "unmatched",
       ...(matched ? { ruleStatus: "pass" as const } : {}),
     },
@@ -54,6 +58,7 @@ export const PACK_MATRIX: MatrixCase[] = [...files.values()].flatMap(({ path, ya
       name: `pack/${group}/${slug}: violating`,
       policy,
       resources: resources[1]!,
+      ...namespaceContext("default"),
       ...(audited.has(slug)
         ? { outcome: "audited" as const, ruleStatus: "fail" as const }
         : {

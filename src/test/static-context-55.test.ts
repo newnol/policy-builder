@@ -82,6 +82,21 @@ describe("classic static context through YAML inputs", () => {
     for (const query of ["request.object.spec.containers[0 1].name", "request.object.metadata.na me", "request . [0]"])
       expect(evaluate(rule(query)).outcome).toBe("unknown");
   });
+  it("supports a templated static JMESPath and an inline value identity query", () => {
+    const rule = {
+      context: [
+        { name: "entry", variable: { jmesPath: 'request.object.metadata.labels."{{ request.object.metadata.annotations.key }}"' } },
+        { name: "identity", variable: { value: "{{ entry }}", jmesPath: "@" } },
+      ],
+      validate: { pattern: { metadata: { labels: { "team.io/name": "{{ identity }}" } } } },
+    };
+    const input = { ...pod, metadata: { ...pod.metadata, annotations: { key: "team.io/name" } } };
+    expect(evaluate(rule, [], [input]).outcome).toBe("passed");
+    expect(evaluate(rule).outcome).toBe("unknown");
+    const invalid = { ...pod, metadata: { ...pod.metadata, annotations: { key: 'x" || length(@)' } } };
+    expect(evaluate(rule, [], [invalid]).outcome).toBe("unknown");
+  });
+
   it("preserves typed values in a strategic merge patch", () => {
     const result = evaluate({
       context: [{ name: "count", variable: { value: 3 } }],
@@ -194,4 +209,29 @@ describe("classic static context through YAML inputs", () => {
     });
     expect("scope" in result && substituteStatic("{{ element.name }}", result.scope)).toBe("front");
   });
+});
+
+it("uses upstream caller name/namespace and variables in validation messages and patches", () => {
+  const principal = (username: string) => ({ request: { userInfo: { username, groups: ["ci"] } } });
+  const service = principal("system:serviceaccount:tools:builder");
+  const human = principal("human");
+  const rule = (name: string, namespace: string) => ({
+    preconditions: { all: [
+      ...pre("{{ serviceAccountName }}", name).all,
+      ...pre("{{ serviceAccountNamespace }}", namespace).all,
+      ...pre("{{ request.userInfo.groups[0] }}", "ci").all,
+    ] },
+    validate: { message: "Expected caller {{ request.userInfo.username }}", pattern: { metadata: { name: "builder" } } },
+  });
+  expect(evaluate(rule("builder", "tools"), [service]).results[0]?.message.en)
+    .toContain("Expected caller system:serviceaccount:tools:builder");
+  expect(evaluate(rule("", ""), [human]).results[0]?.message.en).toContain("Expected caller human");
+  expect(evaluate(rule("", "")).outcome).toBe("unknown");
+  const patch = {
+    context: [{ name: "tag", variable: { value: "{{ request.object.metadata.name }}-{{ serviceAccountNamespace }}" } }],
+    mutate: { patchStrategicMerge: { metadata: { labels: { caller: "{{ tag }}" } } } },
+  };
+  expect(evaluate(patch, [service]).afterYaml).toContain("caller: web-tools");
+  expect(evaluate(patch, [human]).afterYaml).toContain("caller: web-");
+  expect(evaluate(patch).outcome).toBe("unknown");
 });

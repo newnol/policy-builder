@@ -95,6 +95,7 @@ function tokens(expression: string): (string | number)[] | null {
 
 function lookup(expr: unknown, scope: Scope, source?: { local: unknown }): unknown {
   if (typeof expr !== "string") return UNRESOLVED;
+  if (source && expr.trim() === "@") return source.local ?? MISSING;
   const parts = tokens(expr);
   if (!parts) return UNRESOLVED;
   let current: unknown = source ? source.local : scope.values;
@@ -207,7 +208,10 @@ function getContext(entry: Obj, scope: Scope, inputs: StaticInputs): unknown {
     const value = substituteStatic(v["value"], scope);
     if (value === UNRESOLVED) return UNRESOLVED;
     if (!own(v, "jmesPath")) return value ?? UNRESOLVED;
-    const result = lookup(v["jmesPath"], scope, own(v, "value") ? { local: value } : undefined);
+    // Resolve fixture variables before parsing; the resulting expression still
+    // has to be a static path. Do not open up a second templating/eval pass.
+    const expression = substituteStatic(v["jmesPath"], scope);
+    const result = lookup(expression, scope, own(v, "value") ? { local: value } : undefined);
     if (result === MISSING)
       return own(v, "default") ? substituteStatic(v["default"], scope) : UNRESOLVED;
     return result;
@@ -242,9 +246,11 @@ export function prepareStaticRule(
   if (inputs.userInfo) {
     request["userInfo"] = inputs.userInfo;
     const username = inputs.userInfo["username"];
-    const sa =
-      typeof username === "string" && /^system:serviceaccount:([^:]+):([^:]+)$/.exec(username);
-    if (sa) values["serviceAccountName"] = sa[2];
+    if (typeof username === "string" && username.length > 0) {
+      const sa = /^system:serviceaccount:([^:]+):([^:]+)$/.exec(username);
+      values["serviceAccountNamespace"] = sa?.[1] ?? "";
+      values["serviceAccountName"] = sa?.[2] ?? "";
+    }
   }
   if (iteration) values["element"] = iteration.element; // Only a real foreach caller may supply this.
   const scope: Scope = { values, secret: object["kind"] === "Secret", budget: 32768 };
