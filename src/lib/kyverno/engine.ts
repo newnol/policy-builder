@@ -1,3 +1,4 @@
+import { OfflineResourceList, parseResourceLists } from "./resource-list-context";
 import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, stringify } from "yaml";
 import { attachmentProblem, gvr, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams, selectorProblem } from "./admission-attachments";
 import { celError, celEval, isCelLiteralFalse, nativeCelInputError, kyvernoCelInputError, usesCelIdentifier } from "./cel";
@@ -111,6 +112,7 @@ interface Env {
   exceptions: Obj[];
   celExceptions: Obj[];
   paramDocs: Obj[];
+  resourceLists: ReturnType<typeof parseResourceLists>;
 }
 
 interface RunOut {
@@ -854,6 +856,7 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
           ? null : unsupported(`matchConstraints.${matched}`);
 
       const ctx = celContext(o, ns, env);
+      if (kindOf(doc) === "ValidatingPolicy") ctx["resource"] = new OfflineResourceList(env.resourceLists, ns);
       let conditionError: string | undefined;
       for (const c of list(spec["matchConditions"])) {
         if (!isObj(c)) continue;
@@ -1100,6 +1103,7 @@ export function runEngine(input: EngineInput): EngineOutput {
     exceptions: attachments.filter(isException),
     celExceptions: attachments.filter(isCelException),
     paramDocs: [...resources.docs, ...context.docs],
+    resourceLists: parseResourceLists(context.docs),
     signed: context.docs.flatMap((d) => strings(d["signedImages"])),
   };
   for (const o of [...context.docs, ...objects]) {
