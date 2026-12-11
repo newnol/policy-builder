@@ -78,7 +78,7 @@ export const TEMPLATE_PACKS: TemplatePack[] = [
   },
   previewPack("ingress", "Ingress", "Ingress", "other-vpol", 3, 3),
   previewPack("rbac", "RBAC hardening", "Siết quyền RBAC", "other-vpol", 6, 6),
-  previewPack("reliability", "Reliability", "Độ tin cậy", "other-vpol", 4, 4),
+  previewPack("reliability", "Reliability", "Độ tin cậy", "other-vpol", 5, 5),
   previewPack(
     "service-accounts",
     "Secrets and service accounts",

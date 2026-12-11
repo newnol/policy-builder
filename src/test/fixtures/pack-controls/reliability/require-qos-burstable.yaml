@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Pod
+metadata: { name: require-qos-burstable-compliant, namespace: demo }
+spec:
+  containers:
+    - name: app
+      image: nginx:1.27
+      resources:
+        requests: { cpu: 100m, memory: 64Mi }
+        limits: { cpu: 200m, memory: 128Mi }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: require-qos-burstable-violating, namespace: demo }
+spec:
+  containers:
+    - name: app
+      image: nginx:1.27
+      resources:
+        requests: { cpu: "1", memory: 1Gi }
+        limits: { cpu: 1000m, memory: 1024Mi }
