@@ -63,7 +63,7 @@ A simulated outcome is not an observed event or proof of a live cluster's state.
 
 - [x] Versioned `EngineAdapter` contract in `src/lib/engines/` wrapping Kyverno without UI coupling (`#18`, PR #32).
 - [x] Versioned upstream-parity fixture matrix for Kyverno v1 & CEL `ValidatingPolicy` and before/after mutation diffs (`#8`, `#12`, PRs #26, #29).
-- [ ] Add a second policy technology adapter validated against upstream fixtures (`#18`).
+- [x] Add a second policy technology adapter: native Kubernetes PSA with version-pinned Pod CREATE fixtures adapted from upstream (`#18`).
 
 ---
 

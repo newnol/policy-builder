@@ -360,11 +360,14 @@ function evaluate(policy: unknown, pod: Obj): Result {
     },
   };
 }
-export function evaluatePodSecurity(policy: unknown, pod: Obj): Result {
+export function evaluatePodSecurity(policy: unknown, pod: Obj, engine = "Kyverno validate.podSecurity"): Result {
   try {
     return evaluate(policy, pod);
   } catch (e) {
-    if (e instanceof Unsupported) return notSimulated(e.message);
+    if (e instanceof Unsupported) {
+      if (engine === "Kyverno validate.podSecurity") return notSimulated(e.message);
+      return { status: "error", message: { vi: `Chưa mô phỏng được ${engine}: ${e.message}.`, en: `Not simulated: ${engine}: ${e.message}.` } };
+    }
     throw e;
   }
 }
