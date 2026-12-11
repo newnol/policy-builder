@@ -39,6 +39,10 @@ const privileges = concepts(
 );
 const references = new Map<string, Reference>([
   [
+    "require-qos-burstable",
+    concepts("workloads/pods/pod-qos/", "Pod Quality of Service", "Chất lượng dịch vụ của Pod"),
+  ],
+  [
     "require-ingress-https",
     concepts("services-networking/ingress/#tls", "TLS on Ingress", "TLS trên Ingress"),
   ],

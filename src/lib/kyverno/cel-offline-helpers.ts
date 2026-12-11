@@ -84,6 +84,14 @@ function compareQuantity(a: Quantity, b: Quantity): bigint {
 
 export function registerKyvernoOfflineHelpers(env: Environment): Environment {
   env.registerType("Quantity", Quantity);
+  // CEL derives != from the same overload. Compare canonical quantities, not JS identity.
+  env.registerOperator("Quantity == Quantity: bool", (a: Quantity, b: Quantity) => a.nano === b.nano);
+  env.registerFunction("Quantity.asApproximateFloat(): double", (q: Quantity) => {
+    const value = Number(q.nano / SCALE) + Number(q.nano % SCALE) / Number(SCALE);
+    if (!Number.isFinite(value)) throw new Error("Quantity outside finite offline float range");
+    return value;
+  });
+
   env.registerFunction("quantity(string): Quantity", (value: string) => {
     const result = parseQuantity(value);
     if (result === null) throw new Error("Invalid Kubernetes quantity");
