@@ -1002,7 +1002,7 @@ export function listPolicies(policyYaml: string): PolicyInfo[] {
   return infos;
 }
 
-/** Applies every policy to every resource as if each resource were created now. */
+/** Models CREATE unless the workspace supplies one supported root UPDATE. */
 export function runEngine(input: EngineInput): EngineOutput {
   const policy = parseDocs(input.policy, "policy");
   const resources = parseDocs(input.resources, "resources");
@@ -1217,6 +1217,7 @@ export function runEngine(input: EngineInput): EngineOutput {
   return {
     ok: true,
     evaluation: {
+      operation: admission.operation,
       resources: out,
       policies: infos,
       warnings,

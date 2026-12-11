@@ -13,6 +13,7 @@ describe("pinned Argo project UPDATE walkthrough", () => {
   ] as const)("%s", (_label, resources, inputContext, outcome) => {
     const result = runEngine({ policy, resources, context: inputContext });
     if (!result.ok) throw Error(JSON.stringify(result.errors));
+    expect(result.evaluation.operation).toBe(inputContext ? "UPDATE" : "CREATE");
     const row = result.evaluation.resources[0];
     expect(row?.outcome).toBe(outcome);
     if (outcome === "audited") {

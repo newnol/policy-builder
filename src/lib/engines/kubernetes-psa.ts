@@ -133,7 +133,7 @@ function evaluate(input: EngineInput): EngineOutput {
   const count = (outcome: Outcome) => rows.filter((row) => row.outcome === outcome).length;
   const total = rows.length, inScope = total - count("unmatched"), unknown = count("unknown");
   const passed = count("passed");
-  return { ok: true, evaluation: { resources: rows,
+  return { ok: true, evaluation: { operation: "CREATE", resources: rows,
     policies: [...namespaces].map(([name, labels]) => {
       const actions = Object.entries(modes).filter(([mode]) => ["baseline", "restricted"].includes(str(levelOf(labels, mode)))).map(([, action]) => action);
       return { name, kind: "Namespace (Kubernetes PSA)", rules: actions.length, actions, types: ["validate"] };
