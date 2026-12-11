@@ -123,12 +123,57 @@ const validateVersion = (cli: string, version: string) => {
   ).toBe(version);
 };
 
+const labelFixture = stringify({
+  apiVersion: "v1",
+  kind: "Pod",
+  metadata: { name: "label-probe", namespace: "shop", labels: { "team-owner": "platform" } },
+  spec: { containers: [{ name: "app", image: "example.invalid/web:v1" }] },
+});
+const podRule = {
+  apiGroups: [""],
+  apiVersions: ["v1"],
+  operations: ["CREATE"],
+  resources: ["pods"],
+};
+
 describe.skipIf(!celCli)("Kyverno v1.20.0 offline comparison", () => {
   const catalog: { name: string; simulator: string; cli: string }[] = [];
   beforeAll(() => validateVersion(celCli!, "1.20.0"));
   afterAll(() => {
     const file = process.env.KYVERNO_PARITY_REPORT;
     if (file) writeFileSync(file, JSON.stringify(catalog, null, 2) + "\n");
+  });
+
+  it.each([
+    ["only the status subresource", [{ ...podRule, resources: ["pods/status"] }], [], []],
+    ["a different exact API version", [{ ...podRule, apiVersions: ["v9"] }], [], []],
+    ["cluster scope", [{ ...podRule, scope: "Cluster" }], [], []],
+    [
+      "exclude only the status subresource",
+      [podRule],
+      [{ ...podRule, resources: ["pods/status"] }],
+      ["fail"],
+    ],
+  ] as const)("root CREATE with %s", (_, resources, exclude, expected) => {
+    const policy = stringify({
+      apiVersion: "policies.kyverno.io/v1",
+      kind: "ValidatingPolicy",
+      metadata: { name: "scope-probe" },
+      spec: {
+        validationActions: ["Deny"],
+        matchConstraints: {
+          matchPolicy: "Exact",
+          resourceRules: resources,
+          ...(exclude.length ? { excludeResourceRules: exclude } : {}),
+        },
+        validations: [{ expression: "false", message: "scope probe" }],
+      },
+    });
+    const simulator = offline(policy, labelFixture)[0]!;
+    expect(simulator.outcome).toBe(expected.length ? "blocked" : "unmatched");
+    expect(
+      byResource(apply(celCli!, policy, labelFixture), simulator.id).map((r) => r.result),
+    ).toEqual(expected);
   });
 
   for (const action of ["Deny", "Audit", "Warn"] as const) {
@@ -273,6 +318,35 @@ describe.skipIf(!celCli)("Kyverno v1.20.0 offline comparison", () => {
 
 describe.skipIf(!legacyCli)("Kyverno v1.19.1 legacy offline comparison", () => {
   beforeAll(() => validateVersion(legacyCli!, "1.19.1"));
+  it.each([
+    ["team-*", "?*", "pass", "passed"],
+    ["=(team-*)", "ops", "fail", "blocked"],
+  ] as const)("classic wildcard %s matches real CLI", (key, value, verdict, outcome) => {
+    const policy = stringify({
+      apiVersion: "kyverno.io/v1",
+      kind: "ClusterPolicy",
+      metadata: { name: "wildcard-probe" },
+      spec: {
+        validationFailureAction: "Enforce",
+        rules: [
+          {
+            name: "labels",
+            match: { any: [{ resources: { kinds: ["Pod"] } }] },
+            validate: {
+              message: "label probe",
+              pattern: { metadata: { labels: { [key]: value } } },
+            },
+          },
+        ],
+      },
+    });
+    const simulator = offline(policy, labelFixture)[0]!;
+    expect(simulator.outcome).toBe(outcome);
+    expect(
+      byResource(apply(legacyCli!, policy, labelFixture), simulator.id).map((r) => r.result),
+    ).toEqual([verdict]);
+  });
+
   it("mutation produces the same object before validation", () => {
     const fixture = MATRIX.find((f) => f.name === "mutate-runs-before-validate")!;
     const sim = offline(fixture.policy, fixture.resources)[0]!;

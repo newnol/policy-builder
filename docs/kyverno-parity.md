@@ -17,6 +17,9 @@ Deny/Audit/Warn**. Report từ CLI không phải quyết định của kube-apis
 
 ### Lưu ý khi đọc kết quả
 
+Có thêm sáu ca đối chiếu trực tiếp cho wildcard key và phạm vi root CREATE
+so với subresource/API version/scope. Báo cáo rule không thay cho admission.
+
 - Với `namespaceSelector` dùng label tùy chỉnh, Policy Builder đọc manifest
   Namespace; `kyverno apply` cần [`--values-file` để mock namespace](https://kyverno.io/docs/subprojects/kyverno-cli/).
   Test chuyển cùng một dữ liệu Namespace sang cả hai định dạng, và có đối chứng

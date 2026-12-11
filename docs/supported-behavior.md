@@ -41,7 +41,7 @@ The browser simulator implements a subset of Kyverno admission semantics. The fi
 
 ## Kubernetes native ValidatingAdmissionPolicy
 
-A native v1 policy is **inactive without a binding** in the pasted inputs. Put bindings in the policy or context buffer. For a simulated root CREATE, a resource must satisfy both the policy’s `matchConstraints` and the binding’s optional `matchResources`. Each binding supplies its own actions, never the VAP itself. For multiple actions there is one result row per action; a failed Deny blocks. A binding that does not select the resource contributes no rows. A definitively false CEL match condition skips the policy even when another match condition has an evaluation error. If no condition is false, an evaluation error remains “not simulated”; the simulator does not model the API server’s failurePolicy decision.
+A native v1 policy is **inactive without a binding** in the pasted inputs. Put bindings in the policy or context buffer. For a simulated root CREATE, a resource must satisfy both the policy’s `matchConstraints` and the binding’s optional `matchResources`. Each binding supplies its own actions, never the VAP itself. If a binding omits `paramRef` while the policy declares `paramKind`, CEL receives `params: null`. For multiple actions there is one result row per action; a failed Deny blocks. A binding that does not select the resource contributes no rows. A definitively false CEL match condition skips the policy even when another match condition has an evaluation error. If no condition is false, an evaluation error remains “not simulated”; the simulator does not model the API server’s failurePolicy decision.
 
 A named or label-selected `paramRef` resolves against the resources and context **by the policy's exact parameter GVK**; namespaced params are looked up in the binding’s explicit parameter namespace or, if omitted, the request namespace. Each selected object is exposed to CEL as `params`. Missing, ambiguous, or unresolved parameters are **not simulated**, not a pass or an inferred denial, even for `parameterNotFoundAction: Allow`. Supply the CRD when a custom parameter's scope cannot be established. In native CEL, only direct access to `request.operation`, `request.name`, `request.namespace`, `request.dryRun`, and `request.kind` is modeled for this simulated CREATE. Other request fields, indexed request access, Secret parameters, authorization/identity lookups, cross-version conversion and missing namespace-label data are not simulated. This is not a full Kubernetes API validator. [Kubernetes binding semantics](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/)
 
@@ -69,7 +69,7 @@ Engine mutation results omit top-level Secret `data` and `stringData` from befor
 
 ## Known divergences from upstream
 
-- Autogen rules are not rewritten; controller templates are evaluated directly and flagged in the UI.
+- Autogen rules are not rewritten; eligible controller templates are evaluated directly and flagged in the UI. Classic policy-wide eligibility and explicit supported controller lists are checked before using a Pod template.
 - Background scanning and PolicyReport generation are out of scope: Audit is reported as a simulated outcome only.
 - `mutate` `patchesJson6902` and `foreach` are listed as Unsupported rather than approximated.
 
@@ -81,7 +81,7 @@ For matched core/v1 Pods and supported controller templates, the simulator check
 
 Only unversioned/`latest` uses the [pinned PSA fork](https://github.com/kyverno/pod-security-admission/tree/7fb54a8d376d/policy); explicit versions, unknown OSes and user-namespace relaxation report unknown. In particular this pin does not allow the newer SELinux `container_engine_t` type. Exclusions are checked against the [v1.13.4 control names, fields and image scope](https://github.com/kyverno/kyverno/blob/v1.13.4/pkg/pss/utils/mapping.go). A pod-level exemption does not grant the same permission to a container. An image exemption applies only to the matching containers. If `restrictedField` is supplied, provide `values` as well; one allowed capability does not exempt a list containing another disallowed capability.
 
-**Limits:** patterns support literals or one `*`. Other wildcard forms, annotation-specific field exemptions, value filters on required/valueless or repeated ambiguous indexed violations, unscoped pod exemptions for Restricted seccomp/non-root, and custom autogen controller lists are not simulated. Supported control families and positive, negative and unknown cases are exercised in `src/test/pod-security.test.ts`. This is not full Kyverno CLI parity.
+**Limits:** patterns support literals or one `*`. Other wildcard forms, annotation-specific field exemptions, value filters on required/valueless or repeated ambiguous indexed violations, unscoped pod exemptions for Restricted seccomp/non-root are not simulated. Supported control families and positive, negative and unknown cases are exercised in `src/test/pod-security.test.ts`. This is not full Kyverno CLI parity.
 
 ### Pinned offline template packs
 
