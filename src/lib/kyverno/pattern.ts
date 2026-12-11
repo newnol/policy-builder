@@ -90,8 +90,8 @@ export function unsupportedValidationPattern(pattern: unknown, allowedGlobal?: O
 
 /** Verified subset: one scalar global selector in a one-entry spec.containers pattern. */
 export function classicContainerGlobal(pattern: unknown) {
-  if (!isObj(pattern) || !isObj(pattern.spec) || !Array.isArray(pattern.spec.containers)) return;
-  const entries = pattern.spec.containers;
+  if (!isObj(pattern) || !isObj(pattern["spec"]) || !Array.isArray(pattern["spec"]["containers"])) return;
+  const entries = pattern["spec"]["containers"];
   const entry: unknown = entries[0];
   if (entries.length !== 1 || !isObj(entry)) return;
   const anchors = Object.keys(entry).filter((key) => {
@@ -143,7 +143,7 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
     for (const { key, anchor, v } of entries) {
       if (anchor !== "()" && anchor !== "<") continue;
       const candidate = keysFor(key)[0];
-      if (candidate === undefined || !(candidate in res) || walk(res[candidate], v, "", { path: null, strict: out.strict }) !== "pass") return "skip";
+      if (candidate === undefined || !(candidate in res) || walk(res[candidate], v, "", { path: null, strict: out.strict === true }) !== "pass") return "skip";
     }
     for (const { key, anchor, v } of entries) {
       const candidates = keysFor(key);
@@ -157,13 +157,13 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
       } else if (anchor === "^") {
         const list = value;
         const one: unknown = Array.isArray(v) ? v[0] : v;
-        if (!Array.isArray(list) || !list.some((el) => walk(el, one, "", { path: null, strict: out.strict }) === "pass")) return fail(at);
+        if (!Array.isArray(list) || !list.some((el) => walk(el, one, "", { path: null, strict: out.strict === true }) === "pass")) return fail(at);
       } else if (anchor === "=") {
         if (present && walk(value, v, at, out) === "fail") return "fail";
       } else {
         if (/[*?]/.test(key)) {
           // Ordinary wildcard keys need at least one matching key/value pair.
-          if (!candidates.some((k) => res[k] != null && walk(res[k], v, "", { path: null, strict: out.strict }) !== "fail")) {
+          if (!candidates.some((k) => res[k] != null && walk(res[k], v, "", { path: null, strict: out.strict === true }) !== "fail")) {
             return fail(at);
           }
         } else {
@@ -185,9 +185,9 @@ export function matchPattern(resource: unknown, pattern: unknown, strict = false
   const out = { path: null as string | null, strict };
   try {
     const global = strict ? classicContainerGlobal(pattern) : undefined;
-    if (global && isObj(resource) && isObj(resource.spec) && Array.isArray(resource.spec.containers)
-      && resource.spec.containers.length > 0
-      && !resource.spec.containers.some((entry: unknown) => isObj(entry) && global.key in entry
+    if (global && isObj(resource) && isObj(resource["spec"]) && Array.isArray(resource["spec"]["containers"])
+      && resource["spec"]["containers"].length > 0
+      && !resource["spec"]["containers"].some((entry: unknown) => isObj(entry) && global.key in entry
         && matchScalar(entry[global.key], global.value, true))) {
       return { ok: true, status: "skip", path: null };
     }
