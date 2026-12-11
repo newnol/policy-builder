@@ -279,6 +279,55 @@ const unsupported = (what: string): RunOut => ({
 });
 const PASS = l("Đạt.", "Passed.");
 
+function setCelVariables(
+  variables: unknown[], ctx: Obj, lazyVariables: boolean, evaluateExpression: typeof celEval,
+): void {
+  const vars: Obj = {};
+  ctx["variables"] = vars;
+  let evaluating = variables.length;
+  for (const [index, v] of variables.entries()) {
+    if (!isObj(v)) continue;
+    const name = str(v["name"]);
+    const evaluate = () => evaluateExpression(str(v["expression"]), ctx);
+    if (!lazyVariables) {
+      vars[name] = evaluate();
+      continue;
+    }
+    // Kyverno resolves variables only when referenced, using declarations above them.
+    let cached: { value: unknown } | undefined;
+    Object.defineProperty(vars, name, {
+      enumerable: true,
+      get() {
+        if (index >= evaluating) throw new Error(`Variable referenced before declaration: ${name}`);
+        if (cached) return cached.value;
+        const previous = evaluating;
+        evaluating = index;
+        try {
+          cached = { value: evaluate() };
+          return cached.value;
+        } finally {
+          evaluating = previous;
+        }
+      },
+    });
+  }
+}
+
+function celDiagnostic(
+  v: Obj, expr: string, fallback: string, ctx: Obj, evaluateExpression: typeof celEval,
+): string {
+  let message = str(v["message"], fallback || `failed expression: ${expr}`);
+  if (typeof v["messageExpression"] === "string") {
+    try {
+      const dynamic = evaluateExpression(v["messageExpression"], ctx);
+      if (typeof dynamic === "string" && dynamic.trim() && !/[\r\n]/.test(dynamic)) message = dynamic;
+    } catch {
+      // A broken diagnostic must not alter the validation verdict.
+    }
+  }
+  return message;
+}
+
 function celChecks(
   validations: unknown[],
   variables: unknown[],
@@ -288,50 +337,14 @@ function celChecks(
   evaluateExpression = celEval,
 ): RunOut {
   try {
-    const vars: Obj = {};
-    ctx["variables"] = vars;
-    let evaluating = variables.length;
-    for (const [index, v] of variables.entries()) {
-      if (!isObj(v)) continue;
-      const name = str(v["name"]);
-      const evaluate = () => evaluateExpression(str(v["expression"]), ctx);
-      if (!lazyVariables) {
-        vars[name] = evaluate();
-        continue;
-      }
-      // Kyverno resolves variables only when referenced, using declarations above them.
-      let cached: { value: unknown } | undefined;
-      Object.defineProperty(vars, name, {
-        enumerable: true,
-        get() {
-          if (index >= evaluating) throw new Error(`Variable referenced before declaration: ${name}`);
-          if (cached) return cached.value;
-          const previous = evaluating;
-          evaluating = index;
-          try {
-            cached = { value: evaluate() };
-            return cached.value;
-          } finally {
-            evaluating = previous;
-          }
-        },
-      });
-    }
+    setCelVariables(variables, ctx, lazyVariables, evaluateExpression);
     for (const [validationIndex, v] of validations.entries()) {
       if (!isObj(v)) continue;
       const expr = str(v["expression"]);
       const verdict = evaluateExpression(expr, ctx);
       if (typeof verdict !== "boolean") throw new Error("Expected a boolean CEL validation result");
       if (verdict) continue;
-      let message = str(v["message"], fallback || `failed expression: ${expr}`);
-      if (typeof v["messageExpression"] === "string") {
-        try {
-          const dynamic = evaluateExpression(v["messageExpression"], ctx);
-          if (typeof dynamic === "string" && dynamic.trim() && !/[\r\n]/.test(dynamic)) message = dynamic;
-        } catch {
-          // A broken diagnostic must not alter the validation verdict.
-        }
-      }
+      const message = celDiagnostic(v, expr, fallback, ctx, evaluateExpression);
       const paramName = isObj(ctx["params"]) ? nameOf(ctx["params"]) : "";
       return {
         status: "fail",
