@@ -1,0 +1,26 @@
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "AppProject",
+  "metadata": {
+    "name": "appproject-clusterresourceblacklist-compliant",
+    "namespace": "demo"
+  },
+  "spec": {
+    "clusterResourceBlacklist": [
+      {
+        "kind": "*",
+        "group": "*"
+      }
+    ]
+  }
+}
+---
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "AppProject",
+  "metadata": {
+    "name": "appproject-clusterresourceblacklist-violating",
+    "namespace": "demo"
+  },
+  "spec": {}
+}

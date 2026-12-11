@@ -1,0 +1,31 @@
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "ApplicationSet",
+  "metadata": {
+    "name": "applicationset-name-matches-project-compliant",
+    "namespace": "demo"
+  },
+  "spec": {
+    "template": {
+      "spec": {
+        "project": "applicationset-name-matches-project-compliant"
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "ApplicationSet",
+  "metadata": {
+    "name": "applicationset-name-matches-project-violating",
+    "namespace": "demo"
+  },
+  "spec": {
+    "template": {
+      "spec": {
+        "project": "other"
+      }
+    }
+  }
+}

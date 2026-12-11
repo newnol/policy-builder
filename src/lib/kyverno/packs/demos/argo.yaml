@@ -11,3 +11,102 @@
   "spec": { "project": "default" },
   "metadata": { "name": "argo-violating", "namespace": "demo" },
 }
+
+---
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Application",
+  "metadata": {
+    "name": "application-field-validation-compliant",
+    "namespace": "demo"
+  },
+  "spec": {
+    "source": {
+      "repoURL": "https://example.com/fixture",
+      "path": "manifests"
+    },
+    "destination": {
+      "name": "in-cluster"
+    }
+  }
+}
+---
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Application",
+  "metadata": {
+    "name": "application-field-validation-violating",
+    "namespace": "demo"
+  },
+  "spec": {
+    "source": {
+      "repoURL": "https://example.com/fixture",
+      "path": "manifests",
+      "chart": "demo"
+    },
+    "destination": {
+      "name": "in-cluster"
+    }
+  }
+}
+
+---
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "ApplicationSet",
+  "metadata": {
+    "name": "applicationset-name-matches-project-compliant",
+    "namespace": "demo"
+  },
+  "spec": {
+    "template": {
+      "spec": {
+        "project": "applicationset-name-matches-project-compliant"
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "ApplicationSet",
+  "metadata": {
+    "name": "applicationset-name-matches-project-violating",
+    "namespace": "demo"
+  },
+  "spec": {
+    "template": {
+      "spec": {
+        "project": "other"
+      }
+    }
+  }
+}
+
+---
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "AppProject",
+  "metadata": {
+    "name": "appproject-clusterresourceblacklist-compliant",
+    "namespace": "demo"
+  },
+  "spec": {
+    "clusterResourceBlacklist": [
+      {
+        "kind": "*",
+        "group": "*"
+      }
+    ]
+  }
+}
+---
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "AppProject",
+  "metadata": {
+    "name": "appproject-clusterresourceblacklist-violating",
+    "namespace": "demo"
+  },
+  "spec": {}
+}
