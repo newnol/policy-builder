@@ -3,6 +3,11 @@ import { celEval } from "../lib/kyverno/cel";
 
 describe("offline Kyverno CEL helpers", () => {
   it.each([
+    'quantity("1") == quantity("1000m")',
+    'quantity("1Gi") == quantity("1024Mi")',
+    'quantity("1Gi") != quantity("1023Mi") && !(quantity("1Gi") != quantity("1024Mi"))',
+    'quantity("0") == quantity("0m") && quantity("-500m").asApproximateFloat() == -0.5',
+    'quantity("1Gi").asApproximateFloat() > 0 && quantity("0").asApproximateFloat() == 0.0',
     'quantity("500m").isLessThan(quantity("1"))',
     'quantity("150Mi").isGreaterThan(quantity("100Mi"))',
     'quantity("1e3").compareTo(quantity("1k")) == 0',
@@ -35,8 +40,17 @@ describe("offline Kyverno CEL helpers", () => {
     expect(celEval(expr, {}, true)).toBe(true);
   });
 
+  it("compares runtime Quantity values through dynamic variables without changing primitive equality", () => {
+    const normalized = celEval('quantity("1Gi")', {}, true);
+    expect(celEval('variables.memory == quantity("1024Mi") && 1 == 1 && "a" != "b"', {
+      variables: { memory: normalized },
+    }, true)).toBe(true);
+  });
+
   it.each([
     'quantity("bad")',
+    'quantity("1") == 1',
+    'quantity("1") == "1"',
     'quantity("1e999999")',
     'quantity("0.5").asInteger()',
     'image("bad image")',
