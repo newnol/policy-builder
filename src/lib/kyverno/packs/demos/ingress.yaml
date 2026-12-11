@@ -11,3 +11,11 @@
   "spec": { "rules": [{ "host": "*.example.invalid" }] },
   "metadata": { "name": "ingress-violating", "namespace": "demo" },
 }
+---
+{"apiVersion":"networking.k8s.io/v1","kind":"Ingress","metadata":{"name":"require-ingress-https-compliant","namespace":"demo","annotations":{"kubernetes.io/ingress.allow-http":"false"}},"spec":{"rules":[{"host":"demo.example.invalid","http":{"paths":[{"path":"/","pathType":"Prefix","backend":{"service":{"name":"web","port":{"number":80}}}}]}}],"tls":[{"hosts":["demo.example.invalid"],"secretName":"demo-tls"}]}}
+---
+{"apiVersion":"networking.k8s.io/v1","kind":"Ingress","metadata":{"name":"require-ingress-https-violating","namespace":"demo","annotations":{"kubernetes.io/ingress.allow-http":"true"}},"spec":{"rules":[{"host":"demo.example.invalid","http":{"paths":[{"path":"/","pathType":"Prefix","backend":{"service":{"name":"web","port":{"number":80}}}}]}}]}}
+---
+{"apiVersion":"networking.k8s.io/v1","kind":"Ingress","metadata":{"name":"restrict-ingress-defaultbackend-compliant","namespace":"demo","annotations":{"kubernetes.io/ingress.allow-http":"false"}},"spec":{"rules":[{"host":"demo.example.invalid","http":{"paths":[{"path":"/","pathType":"Prefix","backend":{"service":{"name":"web","port":{"number":80}}}}]}}],"tls":[{"hosts":["demo.example.invalid"],"secretName":"demo-tls"}]}}
+---
+{"apiVersion":"networking.k8s.io/v1","kind":"Ingress","metadata":{"name":"restrict-ingress-defaultbackend-violating","namespace":"demo","annotations":{"kubernetes.io/ingress.allow-http":"false"}},"spec":{"rules":[{"host":"demo.example.invalid","http":{"paths":[{"path":"/","pathType":"Prefix","backend":{"service":{"name":"web","port":{"number":80}}}}]}}],"tls":[{"hosts":["demo.example.invalid"],"secretName":"demo-tls"}],"defaultBackend":{"service":{"name":"fallback","port":{"number":80}}}}}

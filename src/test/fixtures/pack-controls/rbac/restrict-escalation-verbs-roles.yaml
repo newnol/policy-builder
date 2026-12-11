@@ -1,0 +1,43 @@
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "Role",
+  "metadata": {
+    "name": "restrict-escalation-verbs-roles-compliant",
+    "namespace": "demo"
+  },
+  "rules": [
+    {
+      "apiGroups": [
+        "rbac.authorization.k8s.io"
+      ],
+      "resources": [
+        "roles"
+      ],
+      "verbs": [
+        "get"
+      ]
+    }
+  ]
+}
+---
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "Role",
+  "metadata": {
+    "name": "restrict-escalation-verbs-roles-violating",
+    "namespace": "demo"
+  },
+  "rules": [
+    {
+      "apiGroups": [
+        "rbac.authorization.k8s.io"
+      ],
+      "resources": [
+        "roles"
+      ],
+      "verbs": [
+        "bind"
+      ]
+    }
+  ]
+}

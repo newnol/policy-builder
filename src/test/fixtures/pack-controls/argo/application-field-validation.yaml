@@ -1,0 +1,36 @@
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Application",
+  "metadata": {
+    "name": "application-field-validation-compliant",
+    "namespace": "demo"
+  },
+  "spec": {
+    "source": {
+      "repoURL": "https://example.com/fixture",
+      "path": "manifests"
+    },
+    "destination": {
+      "name": "in-cluster"
+    }
+  }
+}
+---
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Application",
+  "metadata": {
+    "name": "application-field-validation-violating",
+    "namespace": "demo"
+  },
+  "spec": {
+    "source": {
+      "repoURL": "https://example.com/fixture",
+      "path": "manifests",
+      "chart": "demo"
+    },
+    "destination": {
+      "name": "in-cluster"
+    }
+  }
+}
