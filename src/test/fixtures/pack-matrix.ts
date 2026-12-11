@@ -17,20 +17,6 @@ const demoControls: Record<string, string> = {
   "pss-restricted": "disallow-proc-mount-strict",
   "best-practices": "require-labels",
 };
-// Only these upstream violation fixtures yield an actual failure at this engine
-// version. All others require exceptions.allowedValues/allowedImages to resolve.
-// These expectations are deliberately explicit, not derived from an engine run.
-const audited = new Set([
-  "disallow-host-probes",
-  "disallow-selinux",
-  "restrict-apparmor-profiles",
-  "restrict-seccomp",
-  "disallow-capabilities-strict",
-  "disallow-proc-mount-strict",
-  "require-run-as-non-root-user",
-  "restrict-volume-types",
-]);
-
 export const PACK_MATRIX: MatrixCase[] = [...files.values()].flatMap(({ path, yaml: policy }) => {
   const [, group, file] = path.split("/") as [string, string, string];
   const slug = file.replace(/\.yaml$/, "");
@@ -59,14 +45,8 @@ export const PACK_MATRIX: MatrixCase[] = [...files.values()].flatMap(({ path, ya
       policy,
       resources: resources[1]!,
       ...namespaceContext("default"),
-      ...(audited.has(slug)
-        ? { outcome: "audited" as const, ruleStatus: "fail" as const }
-        : {
-            outcome: "unknown" as const,
-            ruleStatus: "error" as const,
-            incomplete: true,
-            message: "exceptions",
-          }),
+      outcome: slug === "require-probes" ? "blocked" : "audited",
+      ruleStatus: "fail",
     },
   ];
 });

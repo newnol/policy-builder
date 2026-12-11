@@ -1,6 +1,7 @@
 import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, stringify } from "yaml";
 import { attachmentProblem, gvr, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams, selectorProblem } from "./admission-attachments";
-import { celError, celEval, isCelLiteralFalse, nativeCelInputError, kyvernoCelInputError } from "./cel";
+import { celError, celEval, isCelLiteralFalse, nativeCelInputError, kyvernoCelInputError, usesCelIdentifier } from "./cel";
+import { isCelException, resolveCelExceptions } from "./cel-exceptions";
 import { NAMESPACE_NAME, namespaceInputIndeterminate, namespaceLabelMatch, rememberNamespace, type NamespaceSnapshots } from "./namespace-context";
 import { evaluateLiteralConditions } from "./deny-conditions";
 import { prepareStaticRule, staticInputs, substituteStatic, UNRESOLVED, type StaticInputs } from "./static-context";
@@ -108,6 +109,7 @@ interface Env {
   nsLabels: NamespaceSnapshots;
   signed: string[];
   exceptions: Obj[];
+  celExceptions: Obj[];
   paramDocs: Obj[];
 }
 
@@ -835,6 +837,14 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
         status: "error",
         message: l(`matchConditions lỗi: ${conditionError}`, `matchConditions failed: ${conditionError}`),
       };
+      const exceptions = resolveCelExceptions(env.celExceptions, kindOf(doc), policy, ctx,
+        !!ns && kindOf(o) !== "Namespace" && env.nsLabels.get(ns)?.size !== 1);
+      if (exceptions.issue) return unsupported(exceptions.issue);
+      if (exceptions.skip) return {
+        status: exceptions.asPass ? "pass" : "skipped",
+        message: same(`Skipped by CEL PolicyException ${exceptions.skip}.`),
+      };
+      ctx["exceptions"] = { allowedValues: exceptions.allowedValues, allowedImages: exceptions.allowedImages };
       return celChecks(list(spec["validations"]), list(spec["variables"]), ctx, "", true, evaluateKyvernoCel);
     },
   };
@@ -984,7 +994,7 @@ export function runEngine(input: EngineInput): EngineOutput {
   }
   let unsupported = 0;
   for (const doc of policy.docs) {
-    if (isBinding(doc) || isException(doc)) continue;
+    if (isBinding(doc) || isException(doc) || isCelException(doc)) continue;
     const entry = policyUnitsForDoc(doc, attachments);
     if (!entry) {
       unsupported += 1;
@@ -1055,6 +1065,7 @@ export function runEngine(input: EngineInput): EngineOutput {
     staticInputs: staticInputs(objects, context.docs),
     nsLabels: new Map(),
     exceptions: attachments.filter(isException),
+    celExceptions: attachments.filter(isCelException),
     paramDocs: [...resources.docs, ...context.docs],
     signed: context.docs.flatMap((d) => strings(d["signedImages"])),
   };

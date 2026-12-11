@@ -49,7 +49,7 @@ A named or label-selected `paramRef` resolves against the resources and context 
 
 A `kyverno.io/v2` exception in policy or context can exempt a matching resource from a **named classic rule**. Match the ClusterPolicy by name, or a namespaced Policy by `namespace/name`. Use the original rule name for Pods and its generated name for an autogen controller. The exception’s namespace identifies the exception; its resource filters choose the targets. For this offline simulation the supplied exception is assumed enabled and in an authorized exception namespace; **this does not establish live cluster configuration**.
 
-The simulator checks `match` and optional `exclude` before applying an exception. The matching rule row shows the exception by namespace/name; an excepted rule is **skipped, not passed**, and does not mutate or generate anything. Caller-dependent filters, conditions, and unsupported exception fields return “not simulated” instead of granting an exemption. This support does not cover the newer CEL PolicyException API. [Kyverno legacy exception semantics](https://release-1-19-0.kyverno.io/docs/guides/exceptions/)
+The simulator checks `match` and optional `exclude` before applying an exception. The matching rule row shows the exception by namespace/name; an excepted rule is **skipped, not passed**, and does not mutate or generate anything. Caller-dependent filters, conditions, and unsupported exception fields return “not simulated” instead of granting an exemption. This legacy binding is separate from CEL PolicyException. [Kyverno legacy exception semantics](https://release-1-19-0.kyverno.io/docs/guides/exceptions/)
 
 ### Literal deny conditions
 
@@ -89,7 +89,9 @@ The Policy templates → Policy packs menu adds local files and examples, withou
 
 Policies are vendored from [kyverno/policies at 39ad3ce](https://github.com/kyverno/policies/tree/39ad3cebdfcd9da4cd8129f36ae9b0f4016d5d27), licensed under [Apache-2.0](../public/licenses/kyverno-policies-Apache-2.0.txt). Each YAML header links to its exact upstream file. Demo and test workloads are derived from that version's upstream test data; their names are changed to avoid collisions. They are examples for the simulator, not deployment instructions. The upstream policies declare a minimum Kyverno version (generally 1.19.1); the historical v1.13.x CLI reference does **not** establish equivalence for these newer policies.
 
-**What has been checked:** one compliant and one violating CREATE fixture for each of the 34 unique policies, compared with their pinned upstream fixture expectations. Eight violating fixtures produce an Audit finding in this simulator (four Baseline and four additional Restricted). The other 26, including all 15 Best Practices violations, need Kyverno's CEL exception variables and explicitly return **Not simulated**, not Pass. Of the 34 compliant fixtures, 33 pass and the modern CronJob is correctly out of scope for the deprecated-API control. A pass on one input does not imply full policy support or cluster compliance.
+**What has been checked:** one compliant and one violating CREATE fixture for each of the 34 unique policies, compared with the pinned upstream expectations. With empty workspace exception data, 33 violating fixtures report an Audit finding and Require Probes is blocked. Of the 34 compliant fixtures, 33 pass and the modern CronJob is out of scope for the deprecated-API control. A pass on one input does not imply full policy support or cluster compliance.
+
+**CEL PolicyException:** supply it in workspace policy or context YAML. For Kyverno `ValidatingPolicy` and `NamespacedValidatingPolicy`, the simulator matches `policyRefs` by kind and name and evaluates exception `matchConditions` against the simulated request. No matching exception means empty `exceptions.allowedValues` and `exceptions.allowedImages`. Matches add `spec.allowedValues` and `spec.images`; a match with neither value list populated skips the policy (or reports pass when explicitly configured). Unsupported fields (including expiry and evaluation mode), ambiguous context and unsupported matching expressions are not treated as a grant. The workspace does not establish whether the live cluster has enabled or authorized these exceptions.
 
 Only ordinary CREATE is simulated. UPDATE, subresources (including ephemeral-container updates), real request identity, live lookups and exception admission behavior are not covered by these examples. Deployment controls, policy-level exception data and non-CREATE behavior need separate upstream validation. The [pack matrix](../src/test/fixtures/pack-matrix.ts) records the expected outcomes without rewriting the upstream YAML.
 
@@ -113,7 +115,7 @@ Pass; the label is still absent. These are simulated rule outcomes, not
 admission decisions or a claim about cluster configuration. The fixed fixture
 results were verified with the official offline Kyverno CLI v1.19.1 for both
 the untouched upstream fixtures and the hardened demo inputs. The wider
-CEL exception API remains outside workspace support.
+The isolated example still does not load workspace exceptions.
 
 Open **Examples → Compare sample exceptions: require-labels**, then choose
 **Run demo comparison** to see how the three bundled scenarios differ for the
