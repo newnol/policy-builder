@@ -52,10 +52,11 @@ và không yêu cầu registry, credentials hay cài policy vào bất kỳ clus
 ## Đợt tiếp theo: chạy trên cluster dùng một lần
 
 Job CI **Check real Kyverno admission in Kind** dùng cùng 5 phạm vi và 12
-resource mẫu với Deny và Warn, tổng 120 server-side dry-run. Job không tạo Pod
-hay ConfigMap lâu dài, và log phân biệt cho phép, từ chối và warning. Đọc trạng
-thái exact commit trước khi gọi là đã đạt. Audit/PolicyReport và các điểm dưới
-đây vẫn cần test riêng.
+resource mẫu với Deny và Warn, tổng 120 server-side dry-run. Riêng fixture Audit tạo ba ConfigMap thật trên cluster tạm: đúng label, thiếu label và ngoài namespace áp dụng.
+Cả ba phải được API lưu. Hai ca trong phạm vi phải có PolicyReport đúng UID, policy, rule và nguồn admission:
+đúng label → `pass`; thiếu label → `fail` nhưng **không bị chặn**. Ca ngoài phạm vi chỉ xác minh API cho tạo, không lấy việc thiếu report làm bằng chứng. Background scan đã tắt.
+Xem log của [job CI theo commit](https://github.com/newnol/policy-builder/actions/workflows/ci.yml): hết thời gian mà chưa có report là chưa xác minh, không phải pass.
+Đây chỉ là đối chiếu một policy với Kyverno 1.20.0, không bảo đảm mọi policy Audit đều khớp.
 
 Dựng cluster Kind sạch với kubeconfig riêng và ghim phiên bản Kubernetes,
 Kyverno, CRD và Helm. Chạy test trên namespace mẫu, không dùng production.
