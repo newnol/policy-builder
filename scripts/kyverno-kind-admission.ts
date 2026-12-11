@@ -183,6 +183,115 @@ try {
 } finally {
   mustSucceed(["delete", "configmap", updateOracleFixture.metadata.name, "-n", "shop", "--ignore-not-found"]);
 }
+// The pinned Linkerd Chainsaw also switches Audit to Deny to make its
+// admission finding observable. Keep the upstream CEL and all its types intact.
+const linkerdGroup = "policy.linkerd.io";
+const linkerdNamespace = "shop";
+const otherLinkerdNamespace = "payments";
+const linkerdTypes = [
+  { kind: "AuthorizationPolicy", resource: "authorizationpolicies", version: "v1alpha1" },
+  { kind: "Server", resource: "servers", version: "v1beta1" },
+  { kind: "HTTPRoute", resource: "httproutes", version: "v1beta1" },
+] as const;
+const linkerdManifest = (value: unknown) => mustSucceed(["create", "-f", "-", "-o", "name"], stringify(value));
+for (const { kind, resource, version } of linkerdTypes) {
+  const name = `${resource}.${linkerdGroup}`;
+  linkerdManifest({
+    apiVersion: "apiextensions.k8s.io/v1",
+    kind: "CustomResourceDefinition",
+    metadata: { name },
+    spec: {
+      group: linkerdGroup,
+      scope: "Namespaced",
+      names: { plural: resource, kind },
+      versions: [{ name: version, served: true, storage: true, schema: {
+        openAPIV3Schema: {
+          type: "object",
+          properties: { spec: { type: "object", properties: {
+            targetRef: { type: "object", properties: {
+              group: { type: "string" }, kind: { type: "string" }, name: { type: "string" },
+            } },
+          } } },
+        },
+      } }],
+    },
+  });
+  mustSucceed(["wait", "--for=condition=Established", "--timeout=15s", "crd", name]);
+}
+for (const controller of ["admission-controller", "reports-controller"]) {
+  linkerdManifest({
+    apiVersion: "rbac.authorization.k8s.io/v1",
+    kind: "ClusterRole",
+    metadata: {
+      name: `policy-builder-linkerd-oracle-${controller}`,
+      labels: { [`rbac.kyverno.io/aggregate-to-${controller}`]: "true" },
+    },
+    rules: [{ apiGroups: [linkerdGroup], resources: linkerdTypes.map(({ resource }) => resource), verbs: ["get", "list", "watch"] }],
+  });
+}
+const admissionAccount = mustSucceed([
+  "-n", "kyverno", "get", "deployment", "kyverno-admission-controller",
+  "-o", "jsonpath={.spec.template.spec.serviceAccountName}",
+]).trim();
+if (!admissionAccount) throw new Error("Cannot identify Kyverno admission service account");
+const linkerdRbacDeadline = Date.now() + 60_000;
+for (;;) {
+  if (linkerdTypes.every(({ resource }) => {
+    const check = kubectl(["auth", "can-i", "list", `${resource}.${linkerdGroup}`,
+      "-n", linkerdNamespace, "--as", `system:serviceaccount:kyverno:${admissionAccount}`]);
+    return check.status === 0 && check.stdout.trim() === "yes";
+  })) break;
+  if (Date.now() >= linkerdRbacDeadline) throw new Error("Linkerd resource-read RBAC did not propagate");
+  await Bun.sleep(750);
+}
+
+const linkerdFixture = await Bun.file(new URL(
+  "../src/test/fixtures/resource-lists/check-linkerd-authorizationpolicy.yaml", import.meta.url,
+)).text();
+const [linkerdPolicyDoc, ...extraLinkerdDocs] = parseAllDocuments(linkerdFixture);
+if (!linkerdPolicyDoc || linkerdPolicyDoc.errors.length || extraLinkerdDocs.length)
+  throw new Error("Invalid pinned Linkerd policy fixture");
+const linkerdPolicy = linkerdPolicyDoc.toJSON();
+if (linkerdPolicy.metadata.name !== "check-linkerd-authorizationpolicy" ||
+    linkerdPolicy.spec.validationActions.join(",") !== "Audit") {
+  throw new Error("Unexpected pinned Linkerd validation action");
+}
+linkerdPolicy.spec.validationActions = ["Deny"];
+await applyPolicy(stringify(linkerdPolicy));
+const linkerdSubmit = (name: string, target: string, kind = "Server") =>
+  kubectl(["create", "--dry-run=server", "-f", "-", "-o", "name"], stringify({
+    apiVersion: `${linkerdGroup}/v1alpha1`,
+    kind: "AuthorizationPolicy",
+    metadata: { name, namespace: linkerdNamespace },
+    spec: { targetRef: { group: linkerdGroup, kind, name: target } },
+  }));
+const linkerdExpectedDeny = (result: ReturnType<typeof kubectl>, name: string) =>
+  result.status !== 0 && result.stderr.includes(
+    `named ${name} exists in Namespace ${linkerdNamespace}`,
+  );
+const linkerdPolicyDeadline = Date.now() + 60_000;
+for (;;) {
+  const empty = linkerdSubmit("oracle-empty", "linkerd-absent");
+  if (linkerdExpectedDeny(empty, "linkerd-absent")) break;
+  if (Date.now() >= linkerdPolicyDeadline) throw new Error(`Empty Linkerd lists did not deny: ${empty.stderr}`);
+  await Bun.sleep(750);
+}
+checks += 1;
+const addLinkerdTarget = (kind: "Server" | "HTTPRoute", name: string, namespace: string) =>
+  linkerdManifest({ apiVersion: `${linkerdGroup}/v1beta1`, kind, metadata: { name, namespace } });
+addLinkerdTarget("Server", "linkerd-other-namespace", otherLinkerdNamespace);
+const outside = linkerdSubmit("oracle-other-namespace", "linkerd-other-namespace");
+if (!linkerdExpectedDeny(outside, "linkerd-other-namespace"))
+  throw new Error(`Cross-namespace target was not rejected by the Linkerd rule: ${outside.stderr}`);
+checks += 1;
+for (const kind of ["Server", "HTTPRoute"] as const) {
+  const name = `linkerd-oracle-${kind.toLowerCase()}`;
+  addLinkerdTarget(kind, name, linkerdNamespace);
+  const result = linkerdSubmit(`oracle-${kind.toLowerCase()}`, name, kind);
+  if (result.status !== 0) throw new Error(`Same-namespace Linkerd ${kind} was rejected: ${result.stderr}`);
+  checks += 1;
+}
+console.log("Linkerd resource.List: empty and cross-namespace denied; same-namespace Server and HTTPRoute allowed");
 console.log(
-  `${checks} Kubernetes API dry-run assertions passed. The temporary ConfigMap baseline was removed.`,
+  `${checks} Kubernetes API dry-run assertions passed. All persistent fixtures are confined to the disposable cluster.`,
 );

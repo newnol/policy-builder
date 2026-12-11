@@ -152,3 +152,27 @@ Kyverno CEL uses only explicit `context.request.userInfo` for caller identity an
 Classic `verifyImages` with cryptographic, digest, or image exclusion configuration is **Not simulated** for potentially matching images. A legacy fixture containing only image references and an action can illustrate `signedImages` assumptions; it does not verify signatures, digests, or attestations.
 
 For Kyverno CEL policies, offline helper support includes quantity parsing/comparison and integer arithmetic, registry/repository/tag for ordinary tag-based image references, and the scalar-list `sets.contains`, `sets.equivalent` and `sets.intersects` helpers. It also supports common `isURL`/`url` parsing and scheme/hostname/port/escaped-path accessors without network I/O. It also supports bounded scalar ASCII `regex.extract` matches and common IPv4/IPv6 and CIDR parsing, family, masked prefix/length and containment. Digest references, non-scalar set comparisons, uncommon URL forms, richer regex patterns and IP/CIDR methods, and live helpers such as `http.*` and `resource.*` are not simulated. This is a bounded Kyverno 1.20.0 subset, not a Kubernetes CEL API replacement.
+
+### Offline resource list context (Linkerd only)
+
+For cluster-scoped Kyverno `ValidatingPolicy`, the three-argument CEL helper
+`resource.List(apiVersion, resource, namespace)` can read an explicit local snapshot
+of `policy.linkerd.io/v1beta1` `servers` or `httproutes` in the namespace of
+the object being evaluated. Supply each queried list separately in the Context input:
+
+```yaml
+resourceLists:
+  - apiVersion: policy.linkerd.io/v1beta1
+    resource: servers
+    namespace: demo
+    complete: true
+    items: [] # Explicitly empty, not missing
+```
+
+Each supplied item must have the requested version, kind and exact namespace and a
+unique name. Missing, ambiguous, incomplete, oversized, or unsupported lists are
+**Not simulated** when their values are needed. Normal CEL short-circuiting can make
+an unused list unnecessary. Ordinary workload YAML is never used as a list.
+No Kubernetes API, credentials, URLs, cross-namespace / all-namespace lists, selector
+overload, or Secret resources are supported. Results are relative to the supplied
+snapshot, not a live-cluster or admission proof; use synthetic or sanitized inputs.
