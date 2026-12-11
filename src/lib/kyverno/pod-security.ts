@@ -1,7 +1,7 @@
 import { isObj } from "./pattern";
 import type { L, Obj, RuleResult } from "./types";
 
-type Result = { status: "pass" | "fail" | "error"; message: L; evidence?: RuleResult["evidence"] };
+type Result = { status: "pass" | "fail" | "error"; message: L; evidence?: NonNullable<RuleResult["evidence"]> };
 type Finding = {
   control: string;
   field: string;
