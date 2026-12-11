@@ -1,0 +1,16 @@
+# Published Policy Builder workspace audit
+
+**Scope:** December 11, 2026, the [published workspace](https://policy-builder-seven.vercel.app/?lang=en), with a fresh Brave/Chromium profile on macOS. The desktop viewport was 1440 × 950; the narrow viewport was 390 × 844 with touch emulation. Used the built-in workspace and synthetic YAML only. No API server or real cluster access.
+
+| Scenario | Reproduction | Expected and observed | Evidence |
+| --- | --- | --- | --- |
+| Desktop policy trace | Add a YAML comment; click **Save & run**; open the blocked `net-debug` Pod on the map | Applied state displayed. The drawer showed the blocked Pod and rule evidence without moving the map viewport. | [Desktop](screenshots/2026-12-11/desktop-rule.png) |
+| Keyboard source navigation | Focus **Search resources**, type `net-debug`; Tab through Filters and Clear to the map tile; press Enter, Tab to **View YAML**, then press Space | Tile announced its kind, name, namespace and outcome. Drawer focused Close initially. Activation opened the selected policy and moved focus to the Policy editor with the tested expression visible. Playback in Playwright also verified Enter and Space on desktop and narrow layouts. | [Keyboard destination](screenshots/2026-12-11/keyboard.png) |
+| Narrow layout | Open Results by touch, switch back to Editor, change the draft, then switch between views | Results controls were visible at top. Draft persisted and stale status remained visible until explicitly applied. On Mac, Command+S kept focus in the editor and applied the draft. | [Mobile](screenshots/2026-12-11/mobile-results.png) |
+| Invalid YAML | Add an unterminated YAML list and apply | An alert identified a line; invalid input did not silently replace the previous evaluation. Reload with a dirty draft triggered the browser warning. | [Invalid YAML](screenshots/2026-12-11/invalid-yaml.png) |
+| Empty results | Search for a value that matches no resource | An explicit “No resources match” message appeared. Clearing the search restored the list. | [Empty filter](screenshots/2026-12-11/empty-filter.png) |
+| Dense results | Replace resources with 240 synthetic compliant Pods in the fixture namespace and apply | 240/240 in scope; map aggregated them by namespace; results list offered pagination. The accessibility tree exposed the total, the namespaced aggregate and identifiable Pod results. | [Dense map](screenshots/2026-12-11/dense-240.png) |
+
+Accessibility observations: Chromium reported accessible names for Search, Save, the selected Pod, the map aggregate, and the Policy editor. The tested status was conveyed in text, not color alone. A targeted axe check found no violations in the tested rules, with some contrast nodes requiring manual review. Manual light-theme measurements on the tested **Save & run** label, **Compliance score** label, and **Blocked** text were 8.78:1, 7.95:1, and 6.44:1 respectively. This was a scoped keyboard/accessibility-tree review, not a full VoiceOver/NVDA or WCAG certification.
+
+No new reproducible issue was confirmed in these paths. Browser keyboard activation worked when tested with full key events; an incomplete synthetic Enter event that did not fire a button action was not filed as a defect. Additional themes, browser/AT combinations, and larger workloads are outside this audit.
