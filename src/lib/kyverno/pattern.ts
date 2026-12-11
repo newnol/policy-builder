@@ -35,14 +35,19 @@ export function quantity(v: unknown): number {
   return mult === undefined ? NaN : Number(m[1]) * mult;
 }
 
-function matchTerm(value: unknown, term: string): boolean {
+const UNSUPPORTED_COMPARISON = Symbol("unsupported ordered comparison");
+
+function matchTerm(value: unknown, term: string, strict: boolean): boolean {
   const m = /^(>=|<=|>|<|!)?\s*(.*)$/.exec(term);
   const op = m?.[1] ?? "";
   const rest = m?.[2] ?? term;
   if (op === ">" || op === "<" || op === ">=" || op === "<=") {
     const a = quantity(value);
     const b = quantity(rest);
-    if (Number.isNaN(a) || Number.isNaN(b)) return false;
+    if (!Number.isFinite(a) || !Number.isFinite(b)) {
+      if (strict) throw UNSUPPORTED_COMPARISON;
+      return false;
+    }
     return op === ">" ? a > b : op === "<" ? a < b : op === ">=" ? a >= b : a <= b;
   }
   if (value === null || value === undefined) return op === "!";
@@ -52,12 +57,12 @@ function matchTerm(value: unknown, term: string): boolean {
 }
 
 /** A leaf of a validate pattern: wildcards, !, comparisons, and | / & combinations. */
-export function matchScalar(value: unknown, pattern: unknown): boolean {
+export function matchScalar(value: unknown, pattern: unknown, strict = false): boolean {
   if (typeof pattern !== "string") {
     if (pattern === null) return value === null || value === undefined;
     return value === pattern || String(value) === String(pattern);
   }
-  return pattern.split("|").some((alt) => alt.split("&").every((term) => matchTerm(value, term.trim())));
+  return pattern.split("|").some((alt) => alt.split("&").every((term) => matchTerm(value, term.trim(), strict)));
 }
 
 type Walk = "pass" | "fail" | "skip";
@@ -77,14 +82,15 @@ export function unsupportedValidationPattern(pattern: unknown): string | undefin
   }
   if (typeof pattern === "string") {
     for (const term of pattern.split(/[|&]/).map((value) => value.trim())) {
-      if (/^[<>]/.test(term)) return "ordered comparison";
+      const ordered = /^(?:>=|<=|>|<)\s*(.*)$/.exec(term);
+      if (ordered && !Number.isFinite(quantity(ordered[1]))) return "ordered comparison unit";
       if (/^!?[+-]?(?:\d|\.\d)[^-]*-[+-]?(?:\d|\.\d)/.test(term)) return "range";
     }
   }
   return undefined;
 }
 
-function walk(res: unknown, pat: unknown, path: string, out: { path: string | null }): Walk {
+function walk(res: unknown, pat: unknown, path: string, out: { path: string | null; strict?: boolean }): Walk {
   const fail = (p: string): Walk => {
     out.path ??= p;
     return "fail";
@@ -103,7 +109,7 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
       return matched ? "pass" : "skip";
     }
     for (const [i, el] of res.entries()) {
-      if (!pat.some((p) => matchScalar(el, p))) return fail(`${path}[${i}]`);
+      if (!pat.some((p) => matchScalar(el, p, out.strict))) return fail(`${path}[${i}]`);
     }
     return "pass";
   }
@@ -120,7 +126,7 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
     for (const { key, anchor, v } of entries) {
       if (anchor !== "()" && anchor !== "<") continue;
       const candidate = keysFor(key)[0];
-      if (candidate === undefined || !(candidate in res) || walk(res[candidate], v, "", { path: null }) !== "pass") return "skip";
+      if (candidate === undefined || !(candidate in res) || walk(res[candidate], v, "", { path: null, strict: out.strict }) !== "pass") return "skip";
     }
     for (const { key, anchor, v } of entries) {
       const candidates = keysFor(key);
@@ -134,13 +140,13 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
       } else if (anchor === "^") {
         const list = value;
         const one: unknown = Array.isArray(v) ? v[0] : v;
-        if (!Array.isArray(list) || !list.some((el) => walk(el, one, "", { path: null }) === "pass")) return fail(at);
+        if (!Array.isArray(list) || !list.some((el) => walk(el, one, "", { path: null, strict: out.strict }) === "pass")) return fail(at);
       } else if (anchor === "=") {
         if (present && walk(value, v, at, out) === "fail") return "fail";
       } else {
         if (/[*?]/.test(key)) {
           // Ordinary wildcard keys need at least one matching key/value pair.
-          if (!candidates.some((k) => res[k] != null && walk(res[k], v, "", { path: null }) !== "fail")) {
+          if (!candidates.some((k) => res[k] != null && walk(res[k], v, "", { path: null, strict: out.strict }) !== "fail")) {
             return fail(at);
           }
         } else {
@@ -152,14 +158,21 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
     }
     return "pass";
   }
-  return matchScalar(res, pat) ? "pass" : fail(path);
+  return matchScalar(res, pat, out.strict) ? "pass" : fail(path);
 }
 
 /** Checks a resource against a Kyverno validate pattern; `path` is the first field that failed. */
-export function matchPattern(resource: unknown, pattern: unknown): { ok: boolean; status: Walk; path: string | null } {
-  const out: { path: string | null } = { path: null };
-  const r = walk(resource, pattern, "", out);
-  return { ok: r !== "fail", status: r, path: out.path };
+export function matchPattern(resource: unknown, pattern: unknown, strict = false): {
+  ok: boolean; status: Walk | "unsupported"; path: string | null;
+} {
+  const out = { path: null as string | null, strict };
+  try {
+    const r = walk(resource, pattern, "", out);
+    return { ok: r !== "fail", status: r, path: out.path };
+  } catch (error) {
+    if (error !== UNSUPPORTED_COMPARISON) throw error;
+    return { ok: false, status: "unsupported", path: out.path };
+  }
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);

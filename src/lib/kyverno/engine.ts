@@ -521,7 +521,11 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
               unsupportedPattern ??= reason;
               continue;
             }
-            const r = matchPattern(o, p);
+            const r = matchPattern(o, p, true);
+            if (r.status === "unsupported") {
+              unsupportedPattern ??= "ordered comparison operand";
+              continue;
+            }
             if (r.status === "pass") return { status: "pass", message: PASS };
             if (r.status === "skip") skipped++;
             where ??= r.path;

@@ -36,3 +36,15 @@ it.each([
   expect(check({ anyPattern: [pattern, { metadata: { name: "sample" } }] })).toBe("pass");
   expect(check({ anyPattern: [pattern, { metadata: { name: "wrong" } }] })).toBe("error");
 });
+
+it.each([
+  [">=2", "3", "pass"],
+  [">=2", "1", "fail"],
+  [">=100m", "50m", "fail"],
+  [">=100m", "150m", "pass"],
+  ["<=128Mi", "64Mi", "pass"],
+  ["<=128Mi", "1Gi", "fail"],
+  [">=2", "1e3", "error"],
+] as const)("compares verified numeric quantities (%s vs %s) or reports unsupported operands", (pattern, actual, expected) => {
+  expect(check({ pattern: { spec: { containers: [{ image: pattern }] } } }, [{ ...pods[0]!, image: actual }])).toBe(expected);
+});
