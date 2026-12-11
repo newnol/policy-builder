@@ -7,6 +7,8 @@ import {
   parityCelPolicy,
 } from "../src/test/fixtures/kyverno-parity";
 
+import { AUDIT_REFERENCE_CASES, AUDIT_REFERENCE_NAMESPACE, AUDIT_REFERENCE_POLICY } from "../src/test/fixtures/kyverno-audit-reference";
+
 const config = process.env.KYVERNO_KIND_KUBECONFIG;
 const expectedContext = "kind-policy-builder-admission";
 if (!config) throw new Error("A dedicated Kind kubeconfig is required");
@@ -93,6 +95,9 @@ const waitFor = async (resourceId: string, expected: Admission) => {
   throw new Error(`Policy did not converge: ${resourceId}, expected ${expected}`);
 };
 
+// Register early: webhook configuration propagates asynchronously.
+mustSucceed(["create", "namespace", AUDIT_REFERENCE_NAMESPACE]);
+await applyPolicy(stringify(AUDIT_REFERENCE_POLICY));
 let checks = 0;
 // Do not treat a successful dry-run as proof of Audit/report generation.
 // Deny + Warn are observable in admission itself; Audit reports need storage.
@@ -368,3 +373,41 @@ console.log("Linkerd Server selection: absent/mismatched/cross-namespace denied,
 console.log(
   `${checks} Kubernetes API dry-run assertions passed. All persistent fixtures are confined to the disposable cluster.`,
 );
+
+// Unlike the matrix above, these are actual CREATEs. Only the disposable
+// loopback cluster accepted by the guard at the top can receive these writes.
+type Report = { scope?: { uid?: string }; results?: {
+  source?: string; policy?: string; rule?: string; result?: string; properties?: { process?: string };
+}[] };
+const pending = new Map<string, { name: string; expected: string }>();
+for (const { resource, report } of AUDIT_REFERENCE_CASES) {
+  const { name, namespace } = resource.metadata;
+  const uid = mustSucceed(["create", "-f", "-", "-o", "jsonpath={.metadata.uid}"], stringify(resource)).trim();
+  if (!uid || mustSucceed(["get", "configmap", name, "-n", namespace, "-o", "jsonpath={.metadata.uid}"]).trim() !== uid)
+    throw new Error(`Audit fixture not persisted: ${namespace}/${name}`);
+  if (report) pending.set(uid, { name, expected: report });
+  else if (namespace === AUDIT_REFERENCE_NAMESPACE) throw new Error("Invalid out-of-scope control");
+  console.log(`Audit CREATE persisted: ${namespace}/${name} uid=${uid}`);
+}
+// Do not treat a missing report as either pass or proof of exclusion.
+const reportDeadline = Date.now() + 120_000;
+while (pending.size) {
+  const { items }: { items: Report[] } = JSON.parse(mustSucceed([
+    "get", "policyreports.wgpolicyk8s.io", "-n", AUDIT_REFERENCE_NAMESPACE, "-o", "json",
+  ]));
+  for (const { scope, results } of items) {
+    const uid = scope?.uid;
+    const fixture = uid && pending.get(uid);
+    if (!uid || !fixture) continue;
+    const rows = (results ?? []).filter(r => r.policy === AUDIT_REFERENCE_POLICY.metadata.name &&
+      r.rule === "validation" && r.source === "KyvernoValidatingPolicy" && r.properties?.process === "admission review");
+    if (!rows.length) continue;
+    if (rows.length !== 1 || rows[0].result !== fixture.expected)
+      throw new Error(`Unexpected report for ${fixture.name}: ${JSON.stringify(rows)}`);
+    console.log(`Audit admission report: ${fixture.name} uid=${uid} result=${rows[0].result}`);
+    pending.delete(uid);
+  }
+  if (pending.size && Date.now() >= reportDeadline)
+    throw new Error(`Audit report unverified (timeout): ${JSON.stringify([...pending])}`);
+  if (pending.size) await Bun.sleep(1000);
+}
