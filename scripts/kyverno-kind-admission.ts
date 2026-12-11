@@ -292,6 +292,72 @@ for (const kind of ["Server", "HTTPRoute"] as const) {
   checks += 1;
 }
 console.log("Linkerd resource.List: empty and cross-namespace denied; same-namespace Server and HTTPRoute allowed");
+// The shipped policy remains Audit; this copy changes only that action so the
+// CREATE dry-run can prove the exact upstream CEL returned a violation.
+const serverFixture = await Bun.file(new URL(
+  "../src/test/fixtures/resource-lists/require-linkerd-server.yaml", import.meta.url,
+)).text();
+const [serverPolicyDoc, ...extraServerDocs] = parseAllDocuments(serverFixture);
+if (!serverPolicyDoc || serverPolicyDoc.errors.length || extraServerDocs.length)
+  throw new Error("Invalid pinned Linkerd Server policy fixture");
+const serverPolicy = serverPolicyDoc.toJSON();
+if (serverPolicy.metadata.name !== "require-linkerd-server" ||
+    serverPolicy.spec.validationActions.join(",") !== "Audit")
+  throw new Error("Unexpected pinned Linkerd Server validation action");
+serverPolicy.spec.validationActions = ["Deny"];
+await applyPolicy(stringify(serverPolicy));
+const serverLabels = { app: "linkerd-oracle", tier: "api" };
+const submitServerDeployment = (hasPorts: boolean) =>
+  kubectl(["create", "--dry-run=server", "-f", "-", "-o", "name"], stringify({
+    apiVersion: "apps/v1", kind: "Deployment",
+    metadata: { name: "linkerd-server-oracle", namespace: linkerdNamespace },
+    spec: { selector: { matchLabels: serverLabels }, template: {
+      metadata: { labels: serverLabels }, spec: { containers: [{ name: "app", image: "nginx:1.27",
+        ...(hasPorts ? { ports: [{ containerPort: 80 }] } : {}) }] },
+    } },
+  }));
+const submitServerService = (app: string) =>
+  kubectl(["create", "--dry-run=server", "-f", "-", "-o", "name"], stringify({
+    apiVersion: "v1", kind: "Service",
+    metadata: { name: "linkerd-server-service-oracle", namespace: linkerdNamespace },
+    spec: { selector: { ...serverLabels, app }, ports: [{ port: 80 }] },
+  }));
+const expectedServerDeny = (result: ReturnType<typeof kubectl>, type: "Service" | "Deployment") =>
+  result.status !== 0 && result.stderr.includes(
+    type === "Service" ? "Every Service requires a matching Server" : "Every Deployment declaring ports requires a matching Server",
+  );
+const serverDeadline = Date.now() + 60_000;
+while (true) {
+  const empty = submitServerDeployment(true);
+  if (expectedServerDeny(empty, "Deployment")) break;
+  if (Date.now() >= serverDeadline) throw new Error(`Missing Linkerd Server did not deny Deployment: ${empty.stderr}`);
+  await Bun.sleep(1500);
+}
+checks += 1;
+if (!expectedServerDeny(submitServerService(serverLabels.app), "Service"))
+  throw new Error("Missing Linkerd Server did not deny Service");
+checks += 1;
+if (submitServerDeployment(false).status !== 0)
+  throw new Error("Linkerd denied Deployment without configured ports");
+checks += 1;
+const addOracleServer = (namespace: string) => linkerdManifest({
+  apiVersion: `${linkerdGroup}/v1beta1`, kind: "Server",
+  metadata: { name: "server-label-oracle", namespace },
+  spec: { podSelector: { matchLabels: { app: serverLabels.app } } },
+});
+addOracleServer(otherLinkerdNamespace);
+if (!expectedServerDeny(submitServerService(serverLabels.app), "Service"))
+  throw new Error("Server in another namespace incorrectly satisfied Service selector");
+checks += 1;
+addOracleServer(linkerdNamespace);
+for (const result of [submitServerDeployment(true), submitServerService(serverLabels.app)]) {
+  if (result.status !== 0) throw new Error(`Matching Linkerd Server did not allow workload: ${result.stderr}`);
+  checks += 1;
+}
+if (!expectedServerDeny(submitServerService("nonmatching-label"), "Service"))
+  throw new Error("Server with a mismatching selection did not deny Service");
+checks += 1;
+console.log("Linkerd Server selection: absent/mismatched/cross-namespace denied, matching and portless Deployment allowed");
 console.log(
   `${checks} Kubernetes API dry-run assertions passed. All persistent fixtures are confined to the disposable cluster.`,
 );

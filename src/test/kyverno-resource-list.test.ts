@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { runEngine } from "@/lib/kyverno/engine";
 import policy from "./fixtures/resource-lists/check-linkerd-authorizationpolicy.yaml?raw";
+import requireServer from "./fixtures/resource-lists/require-linkerd-server.yaml?raw";
 
 const apiVersion = "policy.linkerd.io/v1beta1";
 const namespace = "demo";
@@ -56,4 +57,44 @@ it("does not infer lists from an existing workload or a missing snapshot", () =>
 it("rejects oversized resource snapshots rather than truncating the list", () => {
   const items = Array.from({length: 257}, (_, i) => ({...server, metadata:{namespace,name:`server-${i}`}}));
   expect(run([{...servers,items}, emptyRoutes]).status).toBe("error");
+});
+
+const labels = { app: "oracle", tier: "api" };
+const service = (selector: object) => JSON.stringify({
+  apiVersion: "v1", kind: "Service", metadata: { name: "demo", namespace },
+  spec: { selector, ports: [{ port: 80 }] },
+});
+const deployment = (hasPorts: boolean) => JSON.stringify({
+  apiVersion: "apps/v1", kind: "Deployment", metadata: { name: "demo", namespace },
+  spec: { selector: { matchLabels: labels }, template: {
+    metadata: { labels }, spec: { containers: [{ name: "app", image: "nginx:1.27",
+      ...(hasPorts ? { ports: [{ containerPort: 80 }] } : {}) }] },
+  } },
+});
+const matchingServer = {
+  ...servers, items: [{...server, spec: { podSelector: { matchLabels: { app: "oracle" } } } }],
+};
+
+it("checks the exact pinned Linkerd Server selector against Service and Deployment labels", () => {
+  expect(run([matchingServer], requireServer, service(labels)).status).toBe("pass");
+  expect(run([matchingServer], requireServer, deployment(true)).status).toBe("pass");
+  expect(run([matchingServer], requireServer, service({app: "other"})).status).toBe("fail");
+  expect(run([emptyServers], requireServer, deployment(true)).status).toBe("fail");
+  expect(run([emptyServers], requireServer, service(labels)).status).toBe("fail");
+});
+
+it("does not need the Server list for a Deployment with no ports, but marks missing required evidence", () => {
+  expect(run([], requireServer, deployment(false)).status).toBe("pass");
+  expect(run([], requireServer, deployment(true)).status).toBe("error");
+  expect(run([{...matchingServer,complete:false}], requireServer, service(labels)).status).toBe("error");
+});
+
+it("does not apply Kyverno Server requirements to unrelated Pods", () => {
+  const r = runEngine({
+    policy: requireServer,
+    resources: JSON.stringify({apiVersion:"v1",kind:"Pod",metadata:{name:"app",namespace},spec:{containers:[{name:"app",image:"nginx"}]}}),
+    context: "",
+  });
+  if (!r.ok) throw new Error(JSON.stringify(r));
+  expect(r.evaluation.resources[0]?.outcome).toBe("unmatched");
 });
