@@ -38,3 +38,11 @@
   "spec": { "containers": [{ "name": "web", "image": "nginx:1.27" }] },
   "metadata": { "name": "prevent-bare-pods-violating", "namespace": "demo" },
 }
+---
+{"apiVersion":"policy/v1","kind":"PodDisruptionBudget","metadata":{"name":"pdb-maxunavailable-compliant","namespace":"demo"},"spec":{"selector":{"matchLabels":{"app":"web"}},"maxUnavailable":1}}
+---
+{"apiVersion":"policy/v1","kind":"PodDisruptionBudget","metadata":{"name":"pdb-maxunavailable-violating","namespace":"demo"},"spec":{"selector":{"matchLabels":{"app":"web"}},"maxUnavailable":0}}
+---
+{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"topologyspreadconstraints-policy-compliant","namespace":"demo"},"spec":{"replicas":3,"selector":{"matchLabels":{"app":"web"}},"template":{"metadata":{"labels":{"app":"web"}},"spec":{"containers":[{"name":"web","image":"nginx:1.27"}],"topologySpreadConstraints":[{"topologyKey":"kubernetes.io/hostname","maxSkew":1,"whenUnsatisfiable":"ScheduleAnyway","labelSelector":{"matchLabels":{"app":"web"}}},{"topologyKey":"topology.kubernetes.io/zone","maxSkew":1,"whenUnsatisfiable":"ScheduleAnyway","labelSelector":{"matchLabels":{"app":"web"}}}]}}}}
+---
+{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"topologyspreadconstraints-policy-violating","namespace":"demo"},"spec":{"replicas":3,"selector":{"matchLabels":{"app":"web"}},"template":{"metadata":{"labels":{"app":"web"}},"spec":{"containers":[{"name":"web","image":"nginx:1.27"}]}}}}

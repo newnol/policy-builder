@@ -76,9 +76,9 @@ export const TEMPLATE_PACKS: TemplatePack[] = [
     files: filesFor("best-practices"),
     resources: [demoFor("best-practices")],
   },
-  previewPack("ingress", "Ingress", "Ingress", "other-vpol", 1),
+  previewPack("ingress", "Ingress", "Ingress", "other-vpol", 3, 3),
   previewPack("rbac", "RBAC hardening", "Siết quyền RBAC", "other-vpol", 2, 2),
-  previewPack("reliability", "Reliability", "Độ tin cậy", "other-vpol", 2, 2),
+  previewPack("reliability", "Reliability", "Độ tin cậy", "other-vpol", 4, 4),
   previewPack(
     "service-accounts",
     "Secrets and service accounts",
