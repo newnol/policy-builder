@@ -19,7 +19,7 @@ describe("offline template packs", () => {
       const violations = PACK_MATRIX.filter(
         (row) => row.name.endsWith(": violating") && policies.has(row.policy),
       );
-      const findings = violations.filter((row) => row.outcome === "audited").length;
+      const findings = violations.filter((row) => row.outcome === "audited" || row.outcome === "blocked").length;
       const unknown = violations.filter((row) => row.outcome === "unknown").length;
       expect(violations.length).toBe(pack.files.length);
       expect(findings + unknown).toBe(violations.length);

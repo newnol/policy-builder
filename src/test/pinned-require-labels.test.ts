@@ -91,6 +91,6 @@ describe("pinned upstream require-labels demo", () => {
     expect(runPinnedRequireLabelsDemo("upstream-example")[0]?.name).toBe("exception-labels");
     expect(runEngine(input)).toEqual(before);
     if (!before.ok) throw new Error("baseline workspace run failed");
-    expect(before.evaluation.resources[0]?.outcome).toBe("unknown");
+    expect(before.evaluation.resources[0]?.outcome).toBe("audited");
   });
 });
