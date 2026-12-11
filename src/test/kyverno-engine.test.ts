@@ -92,12 +92,12 @@ describe("Kyverno engine", () => {
     ]);
   });
 
-  it("verifyImages blocks images that are not listed as signed", () => {
+  it("verifyImages reports configured cryptographic verification as not simulated", () => {
     const e = run(template("verify-images"));
-    expect(outcome(e, "Pod/payments/fraud-scan")).toBe("blocked");
-    expect(outcome(e, "Pod/payments/ledger")).toBe("passed");
+    expect(outcome(e, "Pod/payments/fraud-scan")).toBe("unknown");
+    expect(outcome(e, "Pod/payments/ledger")).toBe("unknown");
     expect(e.resources.find((r) => r.id === "Pod/payments/ledger")?.results[0]?.message.en)
-      .toContain("no signature was verified");
+      .toContain("cryptographic verification");
   });
 
   it("verifyImages marks conflicting fixture actions as not simulated", () => {
@@ -840,7 +840,7 @@ describe("Actions, outcomes and score edges", () => {
 
   it("verifyImages with non-matching imageReferences leaves the resource untouched", () => {
     const e = run(template("verify-images").replace('imageReferences: ["*"]', 'imageReferences: ["python:*"]'));
-    expect(outcome(e, "Pod/payments/fraud-scan")).toBe("blocked");
+    expect(outcome(e, "Pod/payments/fraud-scan")).toBe("unknown");
     expect(outcome(e, "Pod/shop/cart")).toBe("unmatched");
   });
 
@@ -1139,7 +1139,7 @@ spec:
     );
     const d = evaluation.resources[0];
     expect(d?.images).toEqual(["docker.io/library/nginx:latest"]);
-    expect(d?.outcome).toBe("blocked");
+    expect(d?.outcome).toBe("unknown");
   });
 });
 

@@ -122,3 +122,10 @@ the browser and neither loads nor changes workspace YAML, normal **Save & run**
 results, or workspace exports. An Audit finding does not block a Pod.
 
 For classic validation, scalar pattern arrays constrain the resource entries that are present (an empty array passes, and unlisted entries fail). To negate a string use `!value`; classic Kyverno v1.19.1 reads `!=value` as negation of the literal `=value`, not as inequality against `value`.
+### Simulator admission fidelity
+
+Classic kind filters check explicit API groups and versions; subresource-only filters do not match the simulated root CREATE. A Pod mutation auto-generated for a controller is marked **Not simulated**, rather than silently skipping its potential changes.
+
+Kyverno CEL uses only explicit `context.request.userInfo` for caller identity and an unambiguous Namespace manifest for `namespaceObject` on namespaced resources. Referencing unavailable data is **Not simulated**. The built-in namespace-name label inferred for matching selectors is not a synthetic Namespace object.
+
+Classic `verifyImages` with cryptographic, digest, or image exclusion configuration is **Not simulated** for potentially matching images. A legacy fixture containing only image references and an action can illustrate `signedImages` assumptions; it does not verify signatures, digests, or attestations.

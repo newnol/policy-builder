@@ -1,6 +1,6 @@
 import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, stringify } from "yaml";
 import { attachmentProblem, gvr, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams, selectorProblem } from "./admission-attachments";
-import { celError, celEval, isCelLiteralFalse, nativeCelInputError, usesCelIdentifier } from "./cel";
+import { celError, celEval, isCelLiteralFalse, nativeCelInputError, kyvernoCelInputError } from "./cel";
 import { NAMESPACE_NAME, namespaceInputIndeterminate, namespaceLabelMatch, rememberNamespace, type NamespaceSnapshots } from "./namespace-context";
 import { evaluateLiteralConditions } from "./deny-conditions";
 import { prepareStaticRule, staticInputs, substituteStatic, UNRESOLVED, type StaticInputs } from "./static-context";
@@ -128,20 +128,6 @@ interface Unit {
   run: (obj: Obj, ns: string, env: Env) => RunOut | null;
 }
 
-const namespaceLabelsFor = (o: Obj, ns: string, env: Env): Record<string, string> | null => {
-  if (kindOf(o) === "Namespace" || !ns) return null;
-  const snapshots = env.nsLabels.get(ns);
-  if (!snapshots) return { [NAMESPACE_NAME]: ns };
-  if (snapshots.size !== 1) return null;
-  return snapshots.values().next().value ?? null;
-};
-
-function ambiguousNamespaceObject(o: Obj, ns: string, env: Env, nodes: unknown[]): boolean {
-  return kindOf(o) !== "Namespace" && (env.nsLabels.get(ns)?.size ?? 0) > 1 &&
-    nodes.some((node) => isObj(node) && ["expression", "messageExpression"].some((key) =>
-      typeof node[key] === "string" && usesCelIdentifier(node[key], "namespaceObject")));
-}
-
 function matchKyvernoNamespace(selector: unknown, o: Obj, ns: string, env: Env, ignoreInvalid: boolean, clusterMatch: boolean): FilterMatch {
   const invalid = selectorProblem(selector, true);
   if (invalid || !isObj(selector)) return ignoreInvalid ? true : `namespaceSelector.${invalid ?? "labelSelector"}`;
@@ -154,14 +140,20 @@ function matchKyvernoNamespace(selector: unknown, o: Obj, ns: string, env: Env, 
 
 // ---------- kyverno.io ClusterPolicy / Policy ----------
 
-function kindMatches(spec: string, kind: string): boolean {
-  const seg = spec.split("/").find((s) => /^[A-Z*]/.test(s)) ?? spec;
-  return glob(seg, kind);
+function kindMatches(spec: string, o: Obj): boolean {
+  const parts = spec.split("/");
+  if (parts.length === 1) return glob(spec, kindOf(o));
+  const version = str(o["apiVersion"]).split("/").pop() ?? "";
+  const isVersion = (part: string) => /^v[0-9]/.test(part) || part === "*";
+  const [a = "", b = "", c = ""] = parts;
+  if (parts.length === 2) return isVersion(a) && glob(a, version) && glob(b, kindOf(o));
+  if (parts.length === 3) return isVersion(b) && glob(a, groupOf(o)) && glob(b, version) && glob(c, kindOf(o));
+  return false;
 }
 
 function matchesResourceIdentity(r: Obj, o: Obj, ns: string): boolean {
   const kinds = strings(r["kinds"]);
-  if (kinds.length && !kinds.some((k) => kindMatches(k, kindOf(o)))) return false;
+  if (kinds.length && !kinds.some((k) => kindMatches(k, o))) return false;
   const names = [...strings(r["names"]), ...(typeof r["name"] === "string" ? [r["name"]] : [])];
   if (names.length && !names.some((n) => glob(n, nameOf(o)))) return false;
   const where = kindOf(o) === "Namespace" ? nameOf(o) : ns;
@@ -290,6 +282,7 @@ function celChecks(
   ctx: Record<string, unknown>,
   fallback: string,
   lazyVariables = false,
+  evaluateExpression = celEval,
 ): RunOut {
   try {
     const vars: Obj = {};
@@ -298,7 +291,7 @@ function celChecks(
     for (const [index, v] of variables.entries()) {
       if (!isObj(v)) continue;
       const name = str(v["name"]);
-      const evaluate = () => celEval(str(v["expression"]), ctx);
+      const evaluate = () => evaluateExpression(str(v["expression"]), ctx);
       if (!lazyVariables) {
         vars[name] = evaluate();
         continue;
@@ -324,9 +317,9 @@ function celChecks(
     for (const v of validations) {
       if (!isObj(v)) continue;
       const expr = str(v["expression"]);
-      if (celEval(expr, ctx) === true) continue;
+      if (evaluateExpression(expr, ctx) === true) continue;
       let message = str(v["message"], fallback || `failed expression: ${expr}`);
-      if (typeof v["messageExpression"] === "string") message = String(celEval(v["messageExpression"], ctx));
+      if (typeof v["messageExpression"] === "string") message = String(evaluateExpression(v["messageExpression"], ctx));
       return { status: "fail", message: same(message) };
     }
     return { status: "pass", message: PASS };
@@ -339,7 +332,10 @@ function celChecks(
 }
 
 const celContext = (o: Obj, ns: string, env: Env): Record<string, unknown> => {
-  const labels = namespaceLabelsFor(o, ns, env);
+  const snapshots = env.paramDocs.filter(d => d["apiVersion"] === "v1" && kindOf(d) === "Namespace" && nameOf(d) === ns);
+  const unique = new Set(snapshots.map(d => JSON.stringify(d)));
+  const snapshot = unique.size === 1 ? snapshots[0] : undefined;
+  const namespaceObject = !ns || kindOf(o) === "Namespace" ? null : snapshot;
   return {
     object: o,
     oldObject: null,
@@ -349,11 +345,17 @@ const celContext = (o: Obj, ns: string, env: Env): Record<string, unknown> => {
       namespace: ns,
       dryRun: false,
       kind: { group: groupOf(o), version: str(o["apiVersion"], "v1").split("/").pop(), kind: kindOf(o) },
-      userInfo: { username: "studio-user", groups: ["system:authenticated"] },
+      ...(env.staticInputs.userInfo ? { userInfo: env.staticInputs.userInfo } : {}),
     },
-    namespaceObject: labels && kindOf(o) !== "Namespace" ? { metadata: { name: ns, labels } } : null,
+    ...(namespaceObject !== undefined ? { namespaceObject } : {}),
   };
 };
+
+function evaluateKyvernoCel(expression: string, ctx: Record<string, unknown>): unknown {
+  const issue = kyvernoCelInputError(expression, (ctx["request"] as Obj)["userInfo"] !== undefined, "namespaceObject" in ctx);
+  if (issue) throw new Error(issue);
+  return celEval(expression, ctx);
+}
 
 function invalidRuleSelector(rule: Obj): string | null {
   for (const key of ["match", "exclude"]) {
@@ -441,7 +443,7 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
       const prep = prepareStaticRule(rule, matched.o, ns, env.staticInputs);
       if ("skip" in prep) return null;
       if ("error" in prep) return { ...matched, scopeError: unsupported(prep.error), resolve: unresolved };
-      return { ...matched, resolve: (value: unknown, message = false) => substituteStatic(value, prep.scope, message) };
+      return { ...matched, autogenned: !direct, resolve: (value: unknown, message = false) => substituteStatic(value, prep.scope, message) };
     };
     const blocked = (scopeError: RunOut | null, actionOverride?: string): RunOut | null => {
       if (scopeError) return scopeError;
@@ -496,9 +498,8 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           }
           if (isObj(validate["cel"])) {
             const cel = validate["cel"];
-            if (ambiguousNamespaceObject(o, ns, env, [...list(cel["expressions"]), ...list(cel["variables"])]))
-              return unsupported("namespaceObject: conflicting Namespace labels");
-            return celChecks(list(cel["expressions"]), list(cel["variables"]), celContext(o, ns, env), message);
+            const ctx = celContext(o, ns, env);
+            return celChecks(list(cel["expressions"]), list(cel["variables"]), ctx, message, false, evaluateKyvernoCel);
           }
           const patterns =
             validate["pattern"] !== undefined
@@ -553,11 +554,12 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
         type: "mutate",
         action: "Audit",
         run: (obj, ns, env) => {
-          const match = target(obj, ns, env, false);
+          const match = target(obj, ns, env, true);
           if (!match) return null;
           const { o, scopeError } = match;
           const stop = blocked(scopeError);
           if (stop) return stop;
+          if ("autogenned" in match && match.autogenned) return unsupported("mutate: autogen controller patch");
           const patch = mutate["patchStrategicMerge"];
           if (patch === undefined) {
             const kind = ["patchesJson6902", "foreach", "targets"].find((k) => mutate[k] !== undefined);
@@ -648,6 +650,9 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           const checked = imagesOf(o).filter((img) => refs.some((r) => glob(r, img)));
           if (!checked.length) return null;
           if (mixedActions) return unsupported("verifyImages mixed failureActions");
+          const crypto = ["attestors", "attestations", "verifyDigest", "mutateDigest", "required", "skipImageReferences", "type", "key", "keyless", "roots", "repository"].find(key =>
+            verify.some(entry => entry[key] !== undefined));
+          if (crypto) return unsupported(`verifyImages.${crypto}: registry and cryptographic verification`);
           const unsigned = checked.filter((img) => !env.signed.some((s) => glob(s, img)));
           if (!unsigned.length)
             return { status: "pass", message: l("Giả định image đã ký theo dữ liệu mẫu; chưa xác minh chữ ký.", "Assumed signed from fixture data; no signature was verified.") };
@@ -813,17 +818,12 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
         return namespaceInputIndeterminate(matched) && hasLiteralFalseCondition(spec["matchConditions"])
           ? null : unsupported(`matchConstraints.${matched}`);
 
-      if (ambiguousNamespaceObject(o, ns, env,
-        [...list(spec["matchConditions"]), ...list(spec["variables"]), ...list(spec["validations"])]))
-        return hasLiteralFalseCondition(spec["matchConditions"])
-          ? null : unsupported("namespaceObject: conflicting Namespace labels");
-
       const ctx = celContext(o, ns, env);
       let conditionError: string | undefined;
       for (const c of list(spec["matchConditions"])) {
         if (!isObj(c)) continue;
         try {
-          const match = celEval(str(c["expression"]), ctx);
+          const match = evaluateKyvernoCel(str(c["expression"]), ctx);
           // A false condition skips the policy even if an earlier condition errored.
           if (match === false) return null;
           if (match !== true) conditionError ??= "expected boolean";
@@ -835,7 +835,7 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
         status: "error",
         message: l(`matchConditions lỗi: ${conditionError}`, `matchConditions failed: ${conditionError}`),
       };
-      return celChecks(list(spec["validations"]), list(spec["variables"]), ctx, "", true);
+      return celChecks(list(spec["validations"]), list(spec["variables"]), ctx, "", true, evaluateKyvernoCel);
     },
   };
 }
