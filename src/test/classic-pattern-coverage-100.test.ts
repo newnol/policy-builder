@@ -1,17 +1,4 @@
-import { expect, it } from "vitest";
-import { stringify } from "yaml";
-import { runEngine } from "../lib/kyverno/engine";
-
-const pods = [{ name: "worker", image: "demo:1" }];
-const check = (validation: object, containers = pods) => {
-  const result = runEngine({
-    policy: stringify({ apiVersion: "kyverno.io/v1", kind: "ClusterPolicy", metadata: { name: "review" },
-      spec: { validationFailureAction: "Enforce", rules: [{ name: "check", match: { any: [{ resources: { kinds: ["Pod"] } }] }, validate: validation }] } }),
-    resources: stringify({ apiVersion: "v1", kind: "Pod", metadata: { name: "sample", labels: { team: "worker" } }, spec: { containers } }),
-    context: "",
-  });
-  return result.ok ? result.evaluation.resources[0]?.results[0]?.status : undefined;
-};
+import { check, pods } from "./fixtures/classic-pattern-harness";
 
 it("keeps Kyverno 1.19.1 scalar-array subset and literal negation semantics", () => {
   const drop = (values: string[]) => ({ spec: { containers: [{ securityContext: { capabilities: { drop: values } } }] } });
@@ -68,4 +55,15 @@ it("honors only the first map pattern, with and without a conditional anchor", (
   expect(checkContainers([{ "(name)": "sidecar-*", image: "demo:1" }, { image: "!*:1" }])).toBe("skipped");
   expect(checkContainers([{ image: "demo:1" }, { image: "!*:1" }])).toBe("pass");
   expect(checkContainers([{ image: "!*:1" }, { image: "demo:1" }])).toBe("fail");
+});
+
+it("skips non-prod Pods before checking restartPolicy, but evaluates it for prod", () => {
+  const validate = { pattern: { spec: {
+    containers: [{ "<(image)": "*:prod", securityContext: { runAsNonRoot: true } }],
+    restartPolicy: "Always",
+  } } };
+  const pod = (image: string) => [{ name: "app", image, securityContext: { runAsNonRoot: true } }];
+  expect(check(validate, pod("demo:dev"), { restartPolicy: "Never" })).toBe("skipped");
+  expect(check(validate, pod("demo:prod"), { restartPolicy: "Never" })).toBe("fail");
+  expect(check(validate, pod("demo:prod"), { restartPolicy: "Always" })).toBe("pass");
 });
