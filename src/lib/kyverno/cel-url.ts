@@ -1,3 +1,4 @@
+import { hasAsciiControls, hasNonAscii } from "./cel-network";
 import type { Environment } from "@marcbachmann/cel-js";
 
 class CelURL {
@@ -20,7 +21,7 @@ function parseAuthority(input: string): { host: string; port: string } | null {
   const user = input.slice(0, userEnd);
   if (userEnd !== -1 && (INVALID_ESCAPE.test(user) || !/^[A-Za-z0-9!$&'()*+,;=._~:%@-]*$/.test(user))) return null;
   const authority = input.slice(userEnd + 1);
-  if (authority.includes("%") || /[^\x00-\x7f]/.test(authority))
+  if (authority.includes("%") || hasNonAscii(authority))
     throw new Error("Escaped or international URL authority is not simulated");
   const domain = /^(?:\[([\da-fA-F:.]+)\]|([A-Za-z0-9_.-]*))(?::(\d*))?$/.exec(authority);
   if (domain) return { host: domain[1] ?? domain[2] ?? "", port: domain[3] ?? "" };
@@ -45,7 +46,7 @@ function escapePath(path: string): string {
 // (including default ports), dot segments, and already-escaped path bytes.
 function parseURL(input: string): CelURL | null {
   if (input.length > 4096) throw new Error("URL outside offline simulation limits");
-  if (/[\u0000-\u001f\u007f]/.test(input)) return null;
+  if (hasAsciiControls(input)) return null;
   const parts = /^([A-Za-z][A-Za-z0-9+.-]*:)?([^?#]*)(?:\?[^#]*)?(?:#(.*))?$/.exec(input);
   if (!parts || INVALID_ESCAPE.test(parts[3] ?? "")) return null;
   const scheme = (parts[1] ?? "").slice(0, -1).toLowerCase();

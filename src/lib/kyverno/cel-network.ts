@@ -53,13 +53,24 @@ function required<T>(value: T | null, label: string): T {
 class RegexLibrary { readonly library = "regex"; }
 export const offlineRegex = new RegexLibrary();
 
+export function hasNonAscii(value: string): boolean {
+  return [...value].some(char => char.charCodeAt(0) > 127);
+}
+
+export function hasAsciiControls(value: string): boolean {
+  return [...value].some(char => {
+    const code = char.charCodeAt(0);
+    return code < 32 || code === 127;
+  });
+}
+
 // Match the RE2 result only for a bounded subset; reject captures, alternation,
 // inline flags and potentially expensive patterns rather than using unchecked JS regex.
 function extract(input: string, pattern: string): Optional {
-  if (input.length > 4096 || !/^[\x00-\x7f]*$/.test(input) || /[\v\r]/.test(input) || pattern.length > 128)
+  if (input.length > 4096 || hasNonAscii(input) || /[\v\r]/.test(input) || pattern.length > 128)
     throw new Error("Regex extraction outside offline simulation limits");
   const expression = /^(?:\^)?(?:[A-Za-z0-9_ :/@,!=#%-]|\\[\\dDwWsS.-]|\x5b[A-Za-z0-9_-]+\x5d|\.[*+?]?|[*+?])*(?:\$)?$/;
-  if (!expression.test(pattern) || /[\u0000-\u001f\u007f]/.test(pattern) ||
+  if (!expression.test(pattern) || hasAsciiControls(pattern) ||
       (pattern.match(/[*+?]/g)?.length ?? 0) > 1)
     throw new Error("Unsupported regex extraction pattern");
   // JS '$' accepts a final newline; Go RE2 '$' matches the true end of input.
