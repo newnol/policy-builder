@@ -153,6 +153,17 @@ describe("ClusterMap tiles", () => {
 });
 
 describe("ClusterMap dialog", () => {
+  it("shows structured validation evidence for a non-Pod resource", () => {
+    const failure: RuleResult = {
+      ...rule("deploy-policy", "deploy-rule", "Enforce", "fail"),
+      evidence: { kind: "cel", validationIndex: 1, expression: "object.spec.replicas > 1" },
+    };
+    renderMap({ resources: [resource("Deployment", "frontend", "demo", "blocked", [failure])] });
+    fireEvent.click(tile(/Deployment frontend/));
+    const evidence = within(screen.getByRole("region", { name: "Explain result" }));
+    expect(evidence.getByText("object.spec.replicas > 1")).toBeInTheDocument();
+  });
+
   it("explains the actual Enforce failure rather than an earlier Audit failure and flags incomplete coverage", () => {
     renderMap({ resources: [resource("Pod", "test", "demo", "blocked", [
       rule("audit-first", "report-tag", "Audit", "fail"),
@@ -163,7 +174,7 @@ describe("ClusterMap dialog", () => {
 
     const explanation = within(screen.getByRole("region", { name: "Explain result" }));
     expect(explanation.getByText("Applied simulation run")).toBeInTheDocument();
-    expect(explanation.getByText("An Enforce violation would block this Pod.")).toBeInTheDocument();
+    expect(explanation.getByText("An Enforce violation would block this resource.")).toBeInTheDocument();
     expect(explanation.getByText("enforce-next / reject-tag")).toBeInTheDocument();
     expect(explanation.getByText(/reject-tag message/)).toBeInTheDocument();
     expect(explanation.getByText("Rules not simulated: 1.")).toBeInTheDocument();
@@ -174,7 +185,7 @@ describe("ClusterMap dialog", () => {
     ["audited", "Audit", "fail", /Audit violation.*not blocked/],
     ["warned", "Warn", "fail", /Warn violation.*not block/],
     ["unknown", "Enforce", "error", /could not determine a complete result/],
-    ["unmatched", null, "skipped", /No rule was applied to this Pod/],
+    ["unmatched", null, "skipped", /No rule was applied to this resource/],
   ] as const)("describes %s with its existing evidence only", (outcome, action, status, summary) => {
     const known = { ...rule("the-policy", "the-rule", action, status), changes: ["PRIVATE"] };
     renderMap({ resources: [resource("Pod", "test", "demo", outcome, [known], {
@@ -208,7 +219,7 @@ describe("ClusterMap dialog", () => {
     fireEvent.click(tile(/Pod test/));
 
     const explanation = within(screen.getByRole("region", { name: "Giải thích kết quả" }));
-    expect(explanation.getByText("Một vi phạm Enforce sẽ chặn Pod này.")).toBeInTheDocument();
+    expect(explanation.getByText("Một vi phạm Enforce sẽ chặn tài nguyên này.")).toBeInTheDocument();
     expect(explanation.getByText(/không có lý do chi tiết/)).toBeInTheDocument();
   });
 
