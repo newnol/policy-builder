@@ -6,6 +6,20 @@ it("links every distinct library template to a relevant official reference", () 
   const ids = new Set(libraryGroups.flatMap((group) => group.items.map((item) => item.id)));
   expect(ids.size).toBeGreaterThan(30);
   const tools = new Map([
+    [
+      "application-field-validation",
+      "https://argo-cd.readthedocs.io/en/stable/user-guide/application-specification/",
+    ],
+    [
+      "applicationset-name-matches-project",
+      "https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/Template/",
+    ],
+    [
+      "appproject-clusterresourceblacklist",
+      "https://argo-cd.readthedocs.io/en/stable/user-guide/projects/",
+    ],
+    ["prevent-linkerd-pod-injection-override", "https://linkerd.io/2/features/proxy-injection/"],
+    ["require-linkerd-mesh-injection", "https://linkerd.io/2/features/proxy-injection/"],
     ["verify-git-repositories", "https://fluxcd.io/flux/components/source/gitrepositories/"],
     [
       "application-prevent-default-project",

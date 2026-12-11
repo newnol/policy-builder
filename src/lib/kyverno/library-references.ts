@@ -39,6 +39,116 @@ const privileges = concepts(
 );
 const references = new Map<string, Reference>([
   [
+    "require-ingress-https",
+    concepts("services-networking/ingress/#tls", "TLS on Ingress", "TLS trên Ingress"),
+  ],
+  [
+    "restrict-ingress-defaultbackend",
+    concepts(
+      "services-networking/ingress/#default-backend",
+      "Ingress default backend",
+      "Backend mặc định của Ingress",
+    ),
+  ],
+  [
+    "pdb-maxunavailable",
+    docs(
+      "tasks/run-application/configure-pdb/#specifying-a-poddisruptionbudget",
+      "PodDisruptionBudget limits",
+      "Giới hạn của PodDisruptionBudget",
+    ),
+  ],
+  [
+    "topologyspreadconstraints-policy",
+    concepts(
+      "scheduling-eviction/topology-spread-constraints/",
+      "Pod topology spread",
+      "Phân tán Pod theo topology",
+    ),
+  ],
+  [
+    "restrict-clusterrole-nodesproxy",
+    docs(
+      "reference/access-authn-authz/rbac/",
+      "RBAC resource and subresource rules",
+      "Quy tắc resource và subresource trong RBAC",
+    ),
+  ],
+  [
+    "restrict-escalation-verbs-roles",
+    docs(
+      "reference/access-authn-authz/rbac/",
+      "RBAC role escalation controls",
+      "Kiểm soát leo thang quyền trong RBAC",
+    ),
+  ],
+  [
+    "restrict-secret-role-verbs",
+    concepts(
+      "security/rbac-good-practices/",
+      "Least privilege for Secret access",
+      "Quyền tối thiểu khi truy cập Secret",
+    ),
+  ],
+  [
+    "restrict-wildcard-verbs",
+    concepts("security/rbac-good-practices/", "Avoid RBAC wildcards", "Tránh wildcard trong RBAC"),
+  ],
+  [
+    "disallow-secrets-from-env-vars",
+    concepts(
+      "configuration/secret/#using-secrets-as-environment-variables",
+      "Secrets as environment variables",
+      "Secret qua biến môi trường",
+    ),
+  ],
+  [
+    "restrict-secrets-by-name",
+    concepts(
+      "configuration/secret/#using-a-secret",
+      "Using Secrets",
+      "Sử dụng Secret trong workload",
+    ),
+  ],
+  [
+    "application-field-validation",
+    {
+      href: "https://argo-cd.readthedocs.io/en/stable/user-guide/application-specification/",
+      label: { en: "Argo CD Application specification", vi: "Đặc tả Application của Argo CD" },
+    },
+  ],
+  [
+    "applicationset-name-matches-project",
+    {
+      href: "https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/Template/",
+      label: { en: "Argo CD ApplicationSet templates", vi: "Mẫu ApplicationSet của Argo CD" },
+    },
+  ],
+  [
+    "appproject-clusterresourceblacklist",
+    {
+      href: "https://argo-cd.readthedocs.io/en/stable/user-guide/projects/",
+      label: {
+        en: "Argo CD project resource limits",
+        vi: "Giới hạn tài nguyên theo project Argo CD",
+      },
+    },
+  ],
+  [
+    "prevent-linkerd-pod-injection-override",
+    {
+      href: "https://linkerd.io/2/features/proxy-injection/",
+      label: { en: "Linkerd proxy injection", vi: "Cách chèn proxy Linkerd" },
+    },
+  ],
+  [
+    "require-linkerd-mesh-injection",
+    {
+      href: "https://linkerd.io/2/features/proxy-injection/",
+      label: { en: "Linkerd namespace injection", vi: "Chèn proxy Linkerd theo namespace" },
+    },
+  ],
+  [
     "restrict-ingress-wildcard",
     concepts(
       "services-networking/ingress/#hostname-wildcards",
