@@ -15,7 +15,9 @@ export function resolveCelExceptions(
 ): { allowedValues: string[]; allowedImages: string[]; skip?: string; asPass?: boolean; issue?: string } {
   const values = new Set<string>();
   const images = new Set<string>();
-  let skipped: { skip: string; asPass: boolean } | undefined;
+  const matched = new Set<string>();
+  let bypass = false;
+  let reportAsPass = true;
   let issue: string | undefined;
   for (const exception of exceptions) {
     const spec = isObj(exception["spec"]) ? exception["spec"] : {};
@@ -68,12 +70,15 @@ export function resolveCelExceptions(
       uncertain("invalid allowedValues or images");
       continue;
     }
-    if (!allowedValues.length && !allowedImages.length) {
-      skipped ??= { skip: id, asPass: spec["reportResult"] === "pass" };
+    if (matched.has(id)) {
+      uncertain("duplicate exception identity");
       continue;
     }
+    matched.add(id);
+    bypass ||= !allowedValues.length && !allowedImages.length;
+    reportAsPass &&= spec["reportResult"] === "pass";
     for (const value of allowedValues) values.add(value);
     for (const image of allowedImages) images.add(image);
   }
-  return { allowedValues: [...values], allowedImages: [...images], ...skipped, ...(issue === undefined ? {} : { issue }) };
+  return { allowedValues: [...values], allowedImages: [...images], ...(bypass ? { skip: [...matched].sort().join(", "), asPass: reportAsPass } : {}), ...(issue === undefined ? {} : { issue }) };
 }

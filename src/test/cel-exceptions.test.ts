@@ -47,6 +47,15 @@ describe("workspace CEL PolicyException (Kyverno 1.20.0)", () => {
     expect(run("false", [namespaced], "NamespacedValidatingPolicy", "other").results).toEqual([]);
   });
 
+  it("reports a full bypass as pass only when every matching exception asks for pass", () => {
+    const a = exception({ reportResult: "pass" }, "a");
+    const b = exception({ allowedValues: ["value"] }, "b");
+    expect(run("false", [a, b]).results[0]?.status).toBe("skipped");
+    expect(run("false", [b, a]).results[0]?.status).toBe("skipped");
+    expect(run("false", [a, exception({ reportResult: "pass", allowedValues: ["value"] }, "b")]).outcome).toBe("passed");
+    expect(run("false", [a, a]).outcome).toBe("unknown");
+  });
+
   it("marks unsupported fields, versions and Namespace-dependent decisions unknown", () => {
     expect(run("false", [exception({}, "bad", undefined, "v2alpha1")]).outcome).toBe("unknown");
     expect(run("false", [exception({ expiresAt: "2000-01-01T00:00:00Z" })]).outcome).toBe("unknown");
