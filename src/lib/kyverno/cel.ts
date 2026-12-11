@@ -1,3 +1,4 @@
+import { offlineRegex } from "./cel-network";
 import { offlineSets, registerKyvernoOfflineHelpers } from "./cel-offline-helpers";
 import { Environment } from "@marcbachmann/cel-js";
 
@@ -15,7 +16,7 @@ function environment(kyverno = false): Environment {
 
 /** Evaluates a CEL expression the way an admission policy would; throws on parse or runtime errors. */
 export function celEval(expression: string, context: Record<string, unknown>, kyverno = false): unknown {
-  return environment(kyverno).evaluate(expression, kyverno ? { ...context, sets: offlineSets } : context);
+  return environment(kyverno).evaluate(expression, kyverno ? { ...context, sets: offlineSets, regex: offlineRegex } : context);
 }
 
 export const celError = (e: unknown): string => (e instanceof Error ? (e.message.split("\n")[0] ?? e.message) : String(e));

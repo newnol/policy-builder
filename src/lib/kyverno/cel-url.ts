@@ -40,8 +40,15 @@ function parseURL(input: string): CelURL | null {
     port = domain[3] ?? "";
   }
   if (invalidEscape.test(path)) return null;
-  const escapedPath = [...path].map(character => /^[A-Za-z0-9\-._~!$&'()*+,;=:@/%\[\]]$/.test(character)
-    ? character : encodeURIComponent(character)).join("");
+  const allowedRaw = /^[A-Za-z0-9\-._~!$&'()*+,;=:@/%\[\]]*$/;
+  const allowedByte = /^[A-Za-z0-9\-._~$&+,;=:@/]$/;
+  const escapedPath = allowedRaw.test(path) ? path : (path.match(/%[\da-fA-F]{2}|[\s\S]/gu) ?? []).map(part => {
+    const bytes = part.startsWith("%") ? [Number.parseInt(part.slice(1), 16)] : new TextEncoder().encode(part);
+    return [...bytes].map(byte => {
+      const char = String.fromCharCode(byte);
+      return allowedByte.test(char) ? char : `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+    }).join("");
+  }).join("");
   return new CelURL(scheme, host, port, escapedPath);
 }
 
