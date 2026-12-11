@@ -89,26 +89,40 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
       const m = ANCHOR.exec(k);
       return { key: m?.[2] ?? k, anchor: m ? (m[1] ?? "()") : "", v };
     });
+    const keysFor = (key: string) => /[*?]/.test(key)
+      ? Object.keys(res).filter((candidate) => glob(key, candidate))
+      : [key];
     // Conditional and global anchors decide whether the rest of this block applies at all.
     for (const { key, anchor, v } of entries) {
       if (anchor !== "()" && anchor !== "<") continue;
-      if (!(key in res) || walk(res[key], v, "", { path: null }) !== "pass") return "skip";
+      const candidate = keysFor(key)[0];
+      if (candidate === undefined || !(candidate in res) || walk(res[candidate], v, "", { path: null }) !== "pass") return "skip";
     }
     for (const { key, anchor, v } of entries) {
-      const at = path ? `${path}.${key}` : key;
-      const present = res[key] !== undefined && res[key] !== null;
+      const candidates = keysFor(key);
+      const candidate = candidates[0];
+      const at = path ? `${path}.${candidate ?? key}` : (candidate ?? key);
+      const value = candidate === undefined ? undefined : res[candidate];
+      const present = value !== undefined && value !== null;
       if (anchor === "()" || anchor === "<" || anchor === "+") continue;
       if (anchor === "X") {
         if (present) return fail(at);
       } else if (anchor === "^") {
-        const list = res[key];
+        const list = value;
         const one: unknown = Array.isArray(v) ? v[0] : v;
         if (!Array.isArray(list) || !list.some((el) => walk(el, one, "", { path: null }) === "pass")) return fail(at);
       } else if (anchor === "=") {
-        if (present && walk(res[key], v, at, out) === "fail") return "fail";
+        if (present && walk(value, v, at, out) === "fail") return "fail";
       } else {
-        if (!present) return fail(at);
-        if (walk(res[key], v, at, out) === "fail") return "fail";
+        if (/[*?]/.test(key)) {
+          // Ordinary wildcard keys need at least one matching key/value pair.
+          if (!candidates.some((k) => res[k] != null && walk(res[k], v, "", { path: null }) !== "fail")) {
+            return fail(at);
+          }
+        } else {
+          if (!present) return fail(at);
+          if (walk(value, v, at, out) === "fail") return "fail";
+        }
       }
     }
     return "pass";
