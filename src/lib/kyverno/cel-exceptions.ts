@@ -49,7 +49,7 @@ export function resolveCelExceptions(
           conditionError ??= "missing or ambiguous Namespace snapshot";
           continue;
         }
-        const result = celEval(c["expression"], ctx);
+        const result = celEval(c["expression"], ctx, true);
         if (result === false) { matches = false; break; }
         if (result !== true) conditionError ??= "non-boolean match condition";
       } catch (error) { conditionError ??= celError(error); }
