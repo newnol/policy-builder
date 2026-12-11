@@ -1,3 +1,4 @@
+import { OfflineResourceList } from "./resource-list-context";
 import { offlineRegex } from "./cel-network";
 import { offlineSets, registerKyvernoOfflineHelpers } from "./cel-offline-helpers";
 import { Environment } from "@marcbachmann/cel-js";
@@ -12,7 +13,13 @@ function environment(kyverno = false): Environment {
     enableOptionalTypes: true,
   });
   if (kyverno) {
-    kyvernoEnv ??= registerKyvernoOfflineHelpers(create());
+    if (!kyvernoEnv) {
+      kyvernoEnv = registerKyvernoOfflineHelpers(create());
+      kyvernoEnv.registerType("OfflineResourceList", OfflineResourceList);
+      kyvernoEnv.registerFunction("OfflineResourceList.List(string, string, string): map",
+        (receiver: OfflineResourceList, apiVersion: string, resource: string, namespace: string) =>
+          receiver.list(apiVersion, resource, namespace));
+    }
     return kyvernoEnv;
   }
   env ??= create();
