@@ -210,3 +210,28 @@ describe("classic static context through YAML inputs", () => {
     expect("scope" in result && substituteStatic("{{ element.name }}", result.scope)).toBe("front");
   });
 });
+
+it("uses upstream caller name/namespace and variables in validation messages and patches", () => {
+  const principal = (username: string) => ({ request: { userInfo: { username, groups: ["ci"] } } });
+  const service = principal("system:serviceaccount:tools:builder");
+  const human = principal("human");
+  const rule = (name: string, namespace: string) => ({
+    preconditions: { all: [
+      ...pre("{{ serviceAccountName }}", name).all,
+      ...pre("{{ serviceAccountNamespace }}", namespace).all,
+      ...pre("{{ request.userInfo.groups[0] }}", "ci").all,
+    ] },
+    validate: { message: "Expected caller {{ request.userInfo.username }}", pattern: { metadata: { name: "builder" } } },
+  });
+  expect(evaluate(rule("builder", "tools"), [service]).results[0]?.message.en)
+    .toContain("Expected caller system:serviceaccount:tools:builder");
+  expect(evaluate(rule("", ""), [human]).results[0]?.message.en).toContain("Expected caller human");
+  expect(evaluate(rule("", "")).outcome).toBe("unknown");
+  const patch = {
+    context: [{ name: "tag", variable: { value: "{{ request.object.metadata.name }}-{{ serviceAccountNamespace }}" } }],
+    mutate: { patchStrategicMerge: { metadata: { labels: { caller: "{{ tag }}" } } } },
+  };
+  expect(evaluate(patch, [service]).afterYaml).toContain("caller: web-tools");
+  expect(evaluate(patch, [human]).afterYaml).toContain("caller: web-");
+  expect(evaluate(patch).outcome).toBe("unknown");
+});

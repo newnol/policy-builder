@@ -76,7 +76,7 @@ type Walk = "pass" | "fail" | "skip";
 const ANCHOR = /^(=|X|\^|\+|<)?\((.+)\)$/;
 
 function startsWithNumber(value: string): boolean {
-  return /^[0-9]|^[.][0-9]/.test(value);
+  return /^(?:\d|\.\d)/.test(value);
 }
 
 function looksLikeRange(term: string): boolean {
