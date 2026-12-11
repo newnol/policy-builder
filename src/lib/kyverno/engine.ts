@@ -144,7 +144,7 @@ function kindMatches(spec: string, o: Obj): boolean {
   const parts = spec.split("/");
   if (parts.length === 1) return glob(spec, kindOf(o));
   const version = str(o["apiVersion"]).split("/").pop() ?? "";
-  const isVersion = (part: string) => /^v[0-9]/.test(part) || part === "*";
+  const isVersion = (part: string) => /^v\d/.test(part) || part === "*";
   const [a = "", b = "", c = ""] = parts;
   if (parts.length === 2) return isVersion(a) && glob(a, version) && glob(b, kindOf(o));
   if (parts.length === 3) return isVersion(b) && glob(a, groupOf(o)) && glob(b, version) && glob(c, kindOf(o));
