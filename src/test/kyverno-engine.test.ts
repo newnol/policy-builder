@@ -96,6 +96,32 @@ describe("Kyverno engine", () => {
     const e = run(template("verify-images"));
     expect(outcome(e, "Pod/payments/fraud-scan")).toBe("blocked");
     expect(outcome(e, "Pod/payments/ledger")).toBe("passed");
+    expect(e.resources.find((r) => r.id === "Pod/payments/ledger")?.results[0]?.message.en)
+      .toContain("no signature was verified");
+  });
+
+  it("verifyImages marks conflicting fixture actions as not simulated", () => {
+    const policy = `
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: mixed-images
+spec:
+  rules:
+    - name: mixed
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      verifyImages:
+        - imageReferences: ["*"]
+          failureAction: Audit
+        - imageReferences: ["*"]
+          failureAction: Enforce
+`;
+    const resource = run(policy).resources.find((r) => r.id === "Pod/payments/ledger");
+    expect(resource?.outcome).toBe("unknown");
+    expect(resource?.results[0]).toMatchObject({ status: "error", action: null });
   });
 
   it("score is the share of in-scope resources with no violation", () => {

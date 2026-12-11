@@ -612,11 +612,13 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
 
     const verify = list(rule["verifyImages"]).filter(isObj);
     if (verify.length) {
+      const actions = new Set(verify.map((entry) => toAction(entry["failureAction"] ?? spec["validationFailureAction"])));
+      const mixedActions = actions.size > 1;
       units.push({
         policy,
         rule: name,
         type: "verifyImages",
-        action: policyActionOverride ? null : toAction(verify[0]?.["failureAction"] ?? spec["validationFailureAction"]),
+        action: policyActionOverride || mixedActions ? null : toAction(verify[0]?.["failureAction"] ?? spec["validationFailureAction"]),
         run: (obj, ns, env) => {
           const match = target(obj, ns, env, true);
           if (!match) return null;
@@ -629,14 +631,15 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           ]);
           const checked = imagesOf(o).filter((img) => refs.some((r) => glob(r, img)));
           if (!checked.length) return null;
+          if (mixedActions) return unsupported("verifyImages mixed failureActions");
           const unsigned = checked.filter((img) => !env.signed.some((s) => glob(s, img)));
           if (!unsigned.length)
-            return { status: "pass", message: l("Chữ ký image hợp lệ.", "Image signatures are valid.") };
+            return { status: "pass", message: l("Giả định image đã ký theo dữ liệu mẫu; chưa xác minh chữ ký.", "Assumed signed from fixture data; no signature was verified.") };
           return {
             status: "fail",
             message: l(
-              `Image không có chữ ký hợp lệ: ${unsigned.join(", ")}`,
-              `No valid signature for: ${unsigned.join(", ")}`,
+              `Dữ liệu mẫu chưa đánh dấu đã ký (không xác minh chữ ký): ${unsigned.join(", ")}`,
+              `Fixture does not mark these images as signed (no signature was verified): ${unsigned.join(", ")}`,
             ),
           };
         },
