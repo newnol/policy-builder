@@ -1,3 +1,4 @@
+import { readAdmissionInput, type AdmissionInput } from "./admission-input";
 import { OfflineResourceList, parseResourceLists } from "./resource-list-context";
 import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, stringify } from "yaml";
 import { attachmentProblem, gvr, nativeNamespace, bindingActions, bindingSpec, exceptionFor, isBinding, isException, isNativePolicy, nativeMatch, resolveParams, selectorProblem } from "./admission-attachments";
@@ -106,6 +107,7 @@ function imagesOf(o: Obj): string[] {
 }
 
 interface Env {
+  admission: AdmissionInput;
   staticInputs: StaticInputs;
   nsLabels: NamespaceSnapshots;
   signed: string[];
@@ -125,6 +127,7 @@ interface RunOut {
 }
 
 interface Unit {
+  supportsUpdate?: boolean;
   policy: string;
   rule: string;
   type: RuleType;
@@ -370,9 +373,9 @@ const celContext = (o: Obj, ns: string, env: Env): Record<string, unknown> => {
   const namespaceObject = !ns || kindOf(o) === "Namespace" ? null : snapshot;
   return {
     object: o,
-    oldObject: null,
+    oldObject: env.admission.operation === "UPDATE" ? env.admission.oldObject : null,
     request: {
-      operation: "CREATE",
+      operation: env.admission.operation,
       name: nameOf(o),
       namespace: ns,
       dryRun: false,
@@ -714,10 +717,10 @@ function resourceRuleMatches(rule: unknown, o: Obj, env: Env, exact: boolean): F
   const info = gvr(o["apiVersion"], o["kind"], env.paramDocs);
   const resources = strings(rule["resources"]);
   const mine = info?.[0] ?? plural(kindOf(o));
-  // The simulated request is a root CREATE, not pods/status, pods/* or */status.
+  // The simulated request is for the root resource, not pods/status or pods/*.
   if (resources.length && !resources.some((r) => r === "*" || r === "*/*" || r === mine)) return false;
   const ops = strings(rule["operations"]);
-  if (ops.length && !ops.includes("*") && !ops.includes("CREATE")) return false;
+  if (ops.length && !ops.includes("*") && !ops.includes(env.admission.operation)) return false;
   const names = strings(rule["resourceNames"]);
   if (names.length && !names.includes(nameOf(o))) return false;
   const scope = rule["scope"];
@@ -745,7 +748,8 @@ function constraintsMatch(mc: unknown, o: Obj, ns: string, env: Env, ignoreInval
   if ((rules.length && includes.every((match) => match === false)) || excludes.includes(true)) return false;
   const objectSelector = mc["objectSelector"];
   if (objectSelector !== undefined && !(ignoreInvalidSelectors && invalidSelectorExpression(objectSelector) !== null) &&
-      !matchSelector(objectSelector, labelsOf(o))) return false;
+      !matchSelector(objectSelector, labelsOf(o)) &&
+      !(env.admission.operation === "UPDATE" && matchSelector(objectSelector, labelsOf(env.admission.oldObject)))) return false;
   const namespaceSelector = mc["namespaceSelector"];
   const namespaceMatch = namespaceSelector === undefined ? true : matchKyvernoNamespace(namespaceSelector, o, ns, env, ignoreInvalidSelectors, true);
   if (namespaceMatch === false) return false;
@@ -783,6 +787,7 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
   const constraints = spec["matchConstraints"];
   const selectorIssue = invalidSelectorAt(constraints, ["namespaceSelector", "objectSelector"]);
   return {
+    supportsUpdate: kindOf(doc) === "ValidatingPolicy" || kindOf(doc) === "NamespacedValidatingPolicy",
     policy,
     rule: binding ? nameOf(binding) || "?" : policy,
     type: "validate",
@@ -843,6 +848,7 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
       let o = obj;
       let matched = constraintsMatch(constraints, obj, ns, env, ignoreInvalidSelectors);
       if (matched === false && autogen.includes(plural(kindOf(obj)))) {
+        if (env.admission.operation === "UPDATE") return unsupported("Kyverno CEL controller autogen for UPDATE");
         const view = podView(obj);
         if (view) {
           o = view;
@@ -856,7 +862,7 @@ function unitFromCelPolicy(doc: Obj, binding?: Obj, boundAction?: Action): Unit 
           ? null : unsupported(`matchConstraints.${matched}`);
 
       const ctx = celContext(o, ns, env);
-      if (kindOf(doc) === "ValidatingPolicy") ctx["resource"] = new OfflineResourceList(env.resourceLists, ns);
+      if (env.admission.operation === "CREATE" && kindOf(doc) === "ValidatingPolicy") ctx["resource"] = new OfflineResourceList(env.resourceLists, ns);
       let conditionError: string | undefined;
       for (const c of list(spec["matchConditions"])) {
         if (!isObj(c)) continue;
@@ -999,7 +1005,7 @@ export function listPolicies(policyYaml: string): PolicyInfo[] {
   return infos;
 }
 
-/** Applies every policy to every resource as if each resource were created now. */
+/** Models CREATE unless the workspace supplies one supported root UPDATE. */
 export function runEngine(input: EngineInput): EngineOutput {
   const policy = parseDocs(input.policy, "policy");
   const resources = parseDocs(input.resources, "resources");
@@ -1028,12 +1034,12 @@ export function runEngine(input: EngineInput): EngineOutput {
       ) });
     }
   }
-  let unsupported = 0;
+  let unsupportedPolicies = 0;
   for (const doc of policy.docs) {
     if (isBinding(doc) || isException(doc) || isCelException(doc)) continue;
     const entry = policyUnitsForDoc(doc, attachments);
     if (!entry) {
-      unsupported += 1;
+      unsupportedPolicies += 1;
       warnings.push(
         l(
           `Chưa mô phỏng được loại "${kindOf(doc) || "?"}" (${nameOf(doc) || "không tên"}).`,
@@ -1078,12 +1084,14 @@ export function runEngine(input: EngineInput): EngineOutput {
       source: "resources",
       message: l("Chưa có tài nguyên nào để thử (cần kind và metadata.name).", "No resources to test (kind and metadata.name are required)."),
     });
-  if (errors.length) return { ok: false, errors };
+  const admission = readAdmissionInput(context.docs, resources.docs, skippedResourceInputs);
+  if (typeof admission === "string") errors.push({ source: "context", message: same(admission) });
+  if (errors.length || typeof admission === "string") return { ok: false, errors };
 
   const seen = new Map<string, number>();
   for (const o of objects) {
     const kind = kindOf(o);
-    const ns = CLUSTER_SCOPED.has(kind) ? "" : str(dig(o, "metadata", "namespace"), "default");
+    const ns = admission.operation === "UPDATE" ? admission.namespace : CLUSTER_SCOPED.has(kind) ? "" : str(dig(o, "metadata", "namespace"), "default");
     const key = `${kind}/${ns}/${nameOf(o)}`;
     seen.set(key, (seen.get(key) ?? 0) + 1);
   }
@@ -1098,6 +1106,7 @@ export function runEngine(input: EngineInput): EngineOutput {
   }
 
   const env: Env = {
+    admission,
     staticInputs: staticInputs(objects, context.docs),
     nsLabels: new Map(),
     exceptions: attachments.filter(isException),
@@ -1116,7 +1125,7 @@ export function runEngine(input: EngineInput): EngineOutput {
   const usedIds = new Set<string>();
   const out: ResourceResult[] = inputs.map(({ object: original, sourceLine }) => {
     const kind = kindOf(original);
-    const ns = CLUSTER_SCOPED.has(kind) ? "" : str(dig(original, "metadata", "namespace"), "default");
+    const ns = admission.operation === "UPDATE" ? admission.namespace : CLUSTER_SCOPED.has(kind) ? "" : str(dig(original, "metadata", "namespace"), "default");
     const key = `${kind}/${ns}/${nameOf(original)}`;
     const total = seen.get(key) ?? 1;
     let id = key;
@@ -1137,7 +1146,9 @@ export function runEngine(input: EngineInput): EngineOutput {
     for (const stage of STAGE_ORDER) {
       for (const unit of units) {
         if (unit.type !== stage || (stage === "generate" && blocked)) continue;
-        const r = unit.run(current, ns, env);
+        const r = admission.operation === "UPDATE" && !unit.supportsUpdate
+          ? unsupported("UPDATE for this policy type")
+          : unit.run(current, ns, env);
         if (!r) continue;
         results.push({
           policy: unit.policy,
@@ -1210,11 +1221,12 @@ export function runEngine(input: EngineInput): EngineOutput {
   return {
     ok: true,
     evaluation: {
+      operation: admission.operation,
       resources: out,
       policies: infos,
       warnings,
       score: computeScore(out),
-      complete: unsupported === 0 && policy.skipped === 0 && unevaluatedRules === 0 && skippedResourceInputs === 0,
+      complete: unsupportedPolicies === 0 && policy.skipped === 0 && unevaluatedRules === 0 && skippedResourceInputs === 0,
       skippedResourceInputs,
       unevaluatedRules,
     },

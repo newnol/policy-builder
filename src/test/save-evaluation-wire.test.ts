@@ -101,6 +101,7 @@ describe("Save worker wire shape", () => {
       { ok: false, errors: [{ source: "unknown", message: { vi: "a", en: "b" }, line: 2 }] },
       { ok: false, errors: [{ source: "policy", message: { vi: "a", en: 1 }, line: 2 }] },
       { ok: false, errors: [{ source: "policy", message: { vi: "a", en: "b" }, line: 0 }] },
+      { ok: true, evaluation: { ...e, operation: "DELETE" } },
       { ok: true, evaluation: { ...e, resources: [null] } },
       { ok: true, evaluation: { ...e, resources: sparse } },
       { ok: true, evaluation: { ...e, resources: [{ ...r, results: [null] }] } },

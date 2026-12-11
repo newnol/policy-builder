@@ -81,6 +81,7 @@ export interface Score {
 }
 
 export interface Evaluation {
+  operation: "CREATE" | "UPDATE";
   resources: ResourceResult[];
   policies: PolicyInfo[];
   warnings: L[];

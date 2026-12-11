@@ -216,6 +216,7 @@ function scoreMatches(evaluation: Obj, resources: ResourceResult[]): boolean {
 function isEvaluation(value: unknown): value is Evaluation {
   if (
     !isRecord(value) ||
+    (value["operation"] !== "CREATE" && value["operation"] !== "UPDATE") ||
     typeof value["complete"] !== "boolean" ||
     !isCount(value["skippedResourceInputs"]) ||
     (value["complete"] && value["skippedResourceInputs"] > 0) ||

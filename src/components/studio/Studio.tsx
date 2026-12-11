@@ -1464,7 +1464,7 @@ export function Studio({ lang, onLang }: Props) {
                     {t(item.key)}
                   </li>
                 ))}
-                <li>{t("simNote")}</li>
+                <li>{t(evaluation?.operation === "UPDATE" ? "simUpdateNote" : "simNote")}</li>
               </ul>
               <span>{t("map_hint")}</span>
             </div>
