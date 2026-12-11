@@ -239,6 +239,14 @@ export function strategicMerge(
         }
         continue;
       }
+      // In strategic merge, null on a regular map entry is a deletion directive.
+      if (!m && v === null) {
+        if (Object.hasOwn(base, key)) {
+          delete base[key];
+          record(at, null, rootKey ?? key);
+        }
+        continue;
+      }
       base[key] = strategicMerge(base[key], v, at, changes, rootKey ?? key);
     }
     return base;
