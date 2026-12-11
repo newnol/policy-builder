@@ -176,3 +176,5 @@ an unused list unnecessary. Ordinary workload YAML is never used as a list.
 No Kubernetes API, credentials, URLs, cross-namespace / all-namespace lists, selector
 overload, or Secret resources are supported. Results are relative to the supplied
 snapshot, not a live-cluster or admission proof; use synthetic or sanitized inputs.
+
+The pinned Linkerd `require-linkerd-server` policy also runs with a complete same-namespace Server snapshot. It checks the upstream policy as written: Service selectors and Deployment Pod-template labels are compared to each Server's `podSelector.matchLabels`. A Deployment without declared ports does not need to read the snapshot. This tests policy logic only; it does not establish what a live Linkerd controller selects or enforces.
