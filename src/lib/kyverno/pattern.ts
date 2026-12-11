@@ -69,16 +69,16 @@ type Walk = "pass" | "fail" | "skip";
 const ANCHOR = /^(=|X|\^|\+|<)?\((.+)\)$/;
 
 /** Classic validation shapes we cannot yet evaluate with reliable upstream parity. */
-export function unsupportedValidationPattern(pattern: unknown): string | undefined {
+export function unsupportedValidationPattern(pattern: unknown, allowedGlobal?: Obj): string | undefined {
   if (Array.isArray(pattern)) {
     if (pattern.length > 1 && pattern.some((entry) => isObj(entry) || Array.isArray(entry))) {
       return "multiple complex array entries";
     }
-    return pattern.map(unsupportedValidationPattern).find(Boolean);
+    return pattern.map((entry) => unsupportedValidationPattern(entry, allowedGlobal)).find(Boolean);
   }
   if (isObj(pattern)) {
-    if (Object.keys(pattern).some((key) => ANCHOR.exec(key)?.[1] === "<")) return "global anchor";
-    return Object.values(pattern).map(unsupportedValidationPattern).find(Boolean);
+    if (pattern !== allowedGlobal && Object.keys(pattern).some((key) => ANCHOR.exec(key)?.[1] === "<")) return "global anchor";
+    return Object.values(pattern).map((entry) => unsupportedValidationPattern(entry, allowedGlobal)).find(Boolean);
   }
   if (typeof pattern === "string") {
     for (const term of pattern.split(/[|&]/).map((value) => value.trim())) {
@@ -88,6 +88,24 @@ export function unsupportedValidationPattern(pattern: unknown): string | undefin
     }
   }
   return undefined;
+}
+
+/** Verified subset: one scalar global selector in a one-entry spec.containers pattern. */
+export function classicContainerGlobal(pattern: unknown) {
+  if (!isObj(pattern) || !isObj(pattern.spec) || !Array.isArray(pattern.spec.containers)) return;
+  const entries = pattern.spec.containers;
+  const entry: unknown = entries[0];
+  if (entries.length !== 1 || !isObj(entry)) return;
+  const anchors = Object.keys(entry).filter((key) => {
+    const match = ANCHOR.exec(key);
+    return match && (match[1] === undefined || match[1] === "<");
+  });
+  if (anchors.length !== 1) return;
+  const anchor = anchors[0]!;
+  const key = ANCHOR.exec(anchor)?.[2];
+  const value = entry[anchor];
+  if (!anchor.startsWith("<") || !key || /[*?]/.test(key) || typeof value !== "string" || /^[<>]/.test(value)) return;
+  return { entry, key, value };
 }
 
 function walk(res: unknown, pat: unknown, path: string, out: { path: string | null; strict?: boolean }): Walk {
@@ -167,6 +185,13 @@ export function matchPattern(resource: unknown, pattern: unknown, strict = false
 } {
   const out = { path: null as string | null, strict };
   try {
+    const global = strict ? classicContainerGlobal(pattern) : undefined;
+    if (global && isObj(resource) && isObj(resource.spec) && Array.isArray(resource.spec.containers)
+      && resource.spec.containers.length > 0
+      && !resource.spec.containers.some((entry: unknown) => isObj(entry) && global.key in entry
+        && matchScalar(entry[global.key], global.value, true))) {
+      return { ok: true, status: "skip", path: null };
+    }
     const r = walk(resource, pattern, "", out);
     return { ok: r !== "fail", status: r, path: out.path };
   } catch (error) {

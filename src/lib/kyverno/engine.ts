@@ -5,7 +5,7 @@ import { NAMESPACE_NAME, namespaceInputIndeterminate, namespaceLabelMatch, remem
 import { evaluateLiteralConditions } from "./deny-conditions";
 import { prepareStaticRule, staticInputs, substituteStatic, UNRESOLVED, type StaticInputs } from "./static-context";
 import { evaluatePodSecurity } from "./pod-security";
-import { glob, invalidSelectorExpression, isObj, matchPattern, matchSelector, unsupportedValidationPattern, strategicMerge, type MergeChange } from "./pattern";
+import { classicContainerGlobal, glob, invalidSelectorExpression, isObj, matchPattern, matchSelector, unsupportedValidationPattern, strategicMerge, type MergeChange } from "./pattern";
 import type {
   Action,
   EngineError,
@@ -516,7 +516,7 @@ function unitsFromKyvernoV1(doc: Obj): Unit[] {
           let skipped = 0;
           let unsupportedPattern: string | undefined;
           for (const p of resolvedPatterns) {
-            const reason = unsupportedValidationPattern(p);
+            const reason = unsupportedValidationPattern(p, classicContainerGlobal(p)?.entry);
             if (reason) {
               unsupportedPattern ??= reason;
               continue;

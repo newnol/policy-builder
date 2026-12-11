@@ -27,7 +27,7 @@ it("keeps Kyverno 1.19.1 scalar-array subset and literal negation semantics", ()
 
 it.each([
   { spec: { containers: [{ "(name)": "sidecar-*" }, { image: "!*:latest" }] } },
-  { spec: { restartPolicy: "Always", containers: [{ "<(image)": "*:prod" }] } },
+  { metadata: { "<(name)": "sample" } },
   { metadata: { labels: { team: "1-5" } } },
   { metadata: { labels: { team: "<=1h" } } },
   { metadata: { labels: { team: ">=1Ei" } } },
@@ -47,4 +47,15 @@ it.each([
   [">=2", "1e3", "error"],
 ] as const)("compares verified numeric quantities (%s vs %s) or reports unsupported operands", (pattern, actual, expected) => {
   expect(check({ pattern: { spec: { containers: [{ image: pattern }] } } }, [{ ...pods[0]!, image: actual }])).toBe(expected);
+});
+
+it("globally skips an unmatched simple container selector before checking sibling fields", () => {
+  const containers = [{ "<(name)": "api", image: "demo:1" }];
+  expect(check({ pattern: { spec: { restartPolicy: "Always", containers } } })).toBe("skipped");
+  expect(check({ pattern: { spec: { restartPolicy: "Always", containers } } },
+    [...pods, { name: "api", image: "demo:1" }])).toBe("fail");
+  expect(check({ pattern: { spec: { containers } } },
+    [...pods, { name: "api", image: "demo:1" }])).toBe("pass");
+  expect(check({ pattern: { spec: { containers } } },
+    [...pods, { name: "api", image: "other:1" }])).toBe("fail");
 });
