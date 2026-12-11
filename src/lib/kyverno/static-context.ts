@@ -246,9 +246,11 @@ export function prepareStaticRule(
   if (inputs.userInfo) {
     request["userInfo"] = inputs.userInfo;
     const username = inputs.userInfo["username"];
-    const sa =
-      typeof username === "string" && /^system:serviceaccount:([^:]+):([^:]+)$/.exec(username);
-    if (sa) values["serviceAccountName"] = sa[2];
+    if (typeof username === "string" && username.length > 0) {
+      const sa = /^system:serviceaccount:([^:]+):([^:]+)$/.exec(username);
+      values["serviceAccountNamespace"] = sa?.[1] ?? "";
+      values["serviceAccountName"] = sa?.[2] ?? "";
+    }
   }
   if (iteration) values["element"] = iteration.element; // Only a real foreach caller may supply this.
   const scope: Scope = { values, secret: object["kind"] === "Secret", budget: 32768 };
