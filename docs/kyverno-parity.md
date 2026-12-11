@@ -9,11 +9,11 @@ Deny/Audit/Warn**. Report từ CLI không phải quyết định của kube-apis
 
 | Nhóm                   | Test cases | Điều đã xác minh                                                                                                                                                                                                                            |
 | ---------------------- | ---------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CEL scope + validate   |         15 | 3 action × 5 selector; mỗi tổ hợp kiểm 9 Pod + 3 ConfigMap ở 3 namespace (180 so sánh). Có label đúng, rỗng, thiếu; có selector bị bỏ, `{}`, chọn tên, chọn label thật và không khớp.                                                       |
+| CEL scope + validate   |         19 | 3 action × 5 selector; mỗi tổ hợp kiểm 9 Pod + 3 ConfigMap ở 3 namespace (180 so sánh). Có label đúng, rỗng, thiếu; có selector bị bỏ, `{}`, chọn tên, chọn label thật và không khớp.                                                       |
 | Ba pack CEL            |         68 | 34 policy × đầu vào pass/vi phạm. 42 verdict tương ứng; 26 vi phạm Kyverno báo fail nhưng simulator báo **Not simulated**, không báo pass.                                                                                                  |
 | CEL exception mẫu      |          2 | 6 Pod × có/không exception; chỉ Pod đúng tên và namespace đổi kết quả. Chỉ áp dụng cho demo ghim sẵn, không phải hỗ trợ exception YAML tùy ý.                                                                                               |
 | Kubernetes native VAP  |          3 | Có binding, thiếu binding, sai scope. CLI v1.20.0 có thể đánh giá predicate khi **chưa có binding**; simulator không coi đó là policy đang có hiệu lực trong admission.                                                                     |
-| Legacy `ClusterPolicy` |          6 | Validate pattern, literal deny, Audit/Enforce và so sánh **object sau strategic merge**, không chỉ đếm pass. Đối chiếu bằng 1.19.1 vì [1.20 đã bỏ bộ máy legacy](https://main.kyverno.io/blog/2026/11/12/announcing-kyverno-release-1.20/). |
+| Legacy `ClusterPolicy` |          8 | Validate pattern, literal deny, Audit/Enforce và so sánh **object sau strategic merge**, không chỉ đếm pass. Đối chiếu bằng 1.19.1 vì [1.20 đã bỏ bộ máy legacy](https://main.kyverno.io/blog/2026/11/12/announcing-kyverno-release-1.20/). |
 
 ### Lưu ý khi đọc kết quả
 
