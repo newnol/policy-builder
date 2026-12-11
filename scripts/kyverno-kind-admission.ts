@@ -208,6 +208,9 @@ for (const { kind, resource, version } of linkerdTypes) {
         openAPIV3Schema: {
           type: "object",
           properties: { spec: { type: "object", properties: {
+            podSelector: { type: "object", properties: {
+              matchLabels: { type: "object", additionalProperties: { type: "string" } },
+            } },
             targetRef: { type: "object", properties: {
               group: { type: "string" }, kind: { type: "string" }, name: { type: "string" },
             } },
@@ -294,6 +297,10 @@ for (const kind of ["Server", "HTTPRoute"] as const) {
 console.log("Linkerd resource.List: empty and cross-namespace denied; same-namespace Server and HTTPRoute allowed");
 // The shipped policy remains Audit; this copy changes only that action so the
 // CREATE dry-run can prove the exact upstream CEL returned a violation.
+// The authorization-policy cases above already seeded Server objects. Use a
+// fresh namespace so the missing-target assertions really start from an empty list.
+const serverOracleNamespace = "policy-builder-linkerd-server";
+linkerdManifest({ apiVersion: "v1", kind: "Namespace", metadata: { name: serverOracleNamespace } });
 const serverFixture = await Bun.file(new URL(
   "../src/test/fixtures/resource-lists/require-linkerd-server.yaml", import.meta.url,
 )).text();
@@ -310,7 +317,7 @@ const serverLabels = { app: "linkerd-oracle", tier: "api" };
 const submitServerDeployment = (hasPorts: boolean) =>
   kubectl(["create", "--dry-run=server", "-f", "-", "-o", "name"], stringify({
     apiVersion: "apps/v1", kind: "Deployment",
-    metadata: { name: "linkerd-server-oracle", namespace: linkerdNamespace },
+    metadata: { name: "linkerd-server-oracle", namespace: serverOracleNamespace },
     spec: { selector: { matchLabels: serverLabels }, template: {
       metadata: { labels: serverLabels }, spec: { containers: [{ name: "app", image: "nginx:1.27",
         ...(hasPorts ? { ports: [{ containerPort: 80 }] } : {}) }] },
@@ -319,7 +326,7 @@ const submitServerDeployment = (hasPorts: boolean) =>
 const submitServerService = (app: string) =>
   kubectl(["create", "--dry-run=server", "-f", "-", "-o", "name"], stringify({
     apiVersion: "v1", kind: "Service",
-    metadata: { name: "linkerd-server-service-oracle", namespace: linkerdNamespace },
+    metadata: { name: "linkerd-server-service-oracle", namespace: serverOracleNamespace },
     spec: { selector: { ...serverLabels, app }, ports: [{ port: 80 }] },
   }));
 const expectedServerDeny = (result: ReturnType<typeof kubectl>, type: "Service" | "Deployment") =>
@@ -349,7 +356,7 @@ addOracleServer(otherLinkerdNamespace);
 if (!expectedServerDeny(submitServerService(serverLabels.app), "Service"))
   throw new Error("Server in another namespace incorrectly satisfied Service selector");
 checks += 1;
-addOracleServer(linkerdNamespace);
+addOracleServer(serverOracleNamespace);
 for (const result of [submitServerDeployment(true), submitServerService(serverLabels.app)]) {
   if (result.status !== 0) throw new Error(`Matching Linkerd Server did not allow workload: ${result.stderr}`);
   checks += 1;
