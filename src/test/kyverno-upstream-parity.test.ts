@@ -254,6 +254,12 @@ describe.skipIf(!celCli)("Kyverno v1.20.0 offline comparison", () => {
         cli: cli.join(",") || "unmatched",
       });
       expect(sim.outcome).toBe(fixture.outcome);
+      if (cli.includes("fail")) {
+        expect(
+          sim.outcome,
+          "A Kyverno violation must not become a simulator pass or vanish from scope",
+        ).not.toMatch(/^(passed|unmatched)$/);
+      }
       // Preserve real disagreements in the report. Unknown does not mean pass.
       const intendedCli = fixture.name.endsWith(": violating")
         ? "fail"

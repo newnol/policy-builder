@@ -12,11 +12,16 @@ const expectedContext = "kind-policy-builder-admission";
 if (!config) throw new Error("A dedicated Kind kubeconfig is required");
 
 const kubectl = (args: string[], input?: string) => {
-  const result = spawnSync("kubectl", ["--kubeconfig", config, ...args], {
-    input,
-    encoding: "utf8",
-    timeout: 20000,
-  });
+  const result = spawnSync(
+    "/usr/local/bin/policy-builder-kubectl",
+    ["--kubeconfig", config, ...args],
+    {
+      input,
+      encoding: "utf8",
+      timeout: 20000,
+      env: { ...process.env, PATH: "/usr/local/bin:/usr/bin:/bin" },
+    },
+  );
   if (result.error) throw result.error;
   return result;
 };
@@ -58,6 +63,22 @@ const submit = (resourceId: string) => {
 const isOurFinding = (result: ReturnType<typeof kubectl>) =>
   result.stderr.includes("team label is required");
 
+// Deployment Ready is not proof that kube-apiserver can reach the webhook.
+const applyPolicy = async (yaml: string) => {
+  const deadline = Date.now() + 60_000;
+  const transportNotReady = (stderr: string) =>
+    stderr.includes('failed calling webhook "validate-policy.kyverno.svc"') &&
+    (stderr.includes("connection refused") || stderr.includes("no endpoints available"));
+  for (;;) {
+    const result = kubectl(["apply", "-f", "-"], yaml);
+    if (result.status === 0) return;
+    if (!transportNotReady(result.stderr) || Date.now() >= deadline) {
+      throw new Error(result.stderr || "Policy apply failed");
+    }
+    await Bun.sleep(750);
+  }
+};
+
 type Admission = "deny" | "warn" | "allow";
 const classify = (result: ReturnType<typeof kubectl>): Admission | "unexpected-error" => {
   if (result.status !== 0) return isOurFinding(result) ? "deny" : "unexpected-error";
@@ -77,7 +98,7 @@ let checks = 0;
 // Deny + Warn are observable in admission itself; Audit reports need storage.
 for (const action of ["Deny", "Warn"] as const) {
   for (const scope of PARITY_SCOPES) {
-    mustSucceed(["apply", "-f", "-"], parityCelPolicy(action, scope.selector));
+    await applyPolicy(parityCelPolicy(action, scope.selector));
     const expected = action === "Deny" ? "deny" : "warn";
     for (const namespace of ["shop", "payments", "ops"]) {
       await waitFor(
