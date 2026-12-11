@@ -17,7 +17,7 @@ function address(input: string): Address | null {
   const rhs = right ? right.split(":") : [];
   const count = lhs.length + rhs.length;
   if ((right === undefined && count !== 8) || (right !== undefined && count >= 8)) return null;
-  const groups = [...lhs, ...Array<string>(8 - count).fill("0"), ...rhs];
+  const groups = [...lhs, ...new Array<string>(8 - count).fill("0"), ...rhs];
   if (!groups.every(v => /^[\da-fA-F]{1,4}$/.test(v))) return null;
   const bits = groups.reduce((value, v) => (value << 16n) | BigInt(`0x${v}`), 0n);
   if (bits >> 32n === 0xffffn) return null; // Kyverno rejects IPv4-mapped IPv6.
@@ -50,7 +50,7 @@ function required<T>(value: T | null, label: string): T {
   return value;
 }
 
-class RegexLibrary {}
+class RegexLibrary { readonly library = "regex"; }
 export const offlineRegex = new RegexLibrary();
 
 // Match the RE2 result only for a bounded subset; reject captures, alternation,
@@ -58,12 +58,12 @@ export const offlineRegex = new RegexLibrary();
 function extract(input: string, pattern: string): Optional {
   if (input.length > 4096 || !/^[\x00-\x7f]*$/.test(input) || /[\v\r]/.test(input) || pattern.length > 128)
     throw new Error("Regex extraction outside offline simulation limits");
-  const expression = /^(?:\^)?(?:[A-Za-z0-9_ :/@,!=#%\-]|\\[\\dDwWsS.\-]|\[[A-Za-z0-9_\-]+\]|\.[*+?]?|[*+?])*(?:\$)?$/;
+  const expression = /^(?:\^)?(?:[A-Za-z0-9_ :/@,!=#%-]|\\[\\dDwWsS.-]|\x5b[A-Za-z0-9_-]+\x5d|\.[*+?]?|[*+?])*(?:\$)?$/;
   if (!expression.test(pattern) || /[\u0000-\u001f\u007f]/.test(pattern) ||
       (pattern.match(/[*+?]/g)?.length ?? 0) > 1)
     throw new Error("Unsupported regex extraction pattern");
   // JS '$' accepts a final newline; Go RE2 '$' matches the true end of input.
-  const strictEnd = pattern.endsWith("$") ? `${pattern.slice(0, -1)}(?![\\s\\S])` : pattern;
+  const strictEnd = pattern.endsWith("$") ? pattern.slice(0, -1) + String.raw`(?![\s\S])` : pattern;
   const match = new RegExp(strictEnd).exec(input);
   return match ? Optional.of(match[0]) : Optional.none();
 }

@@ -14,7 +14,7 @@ const BINARY = new Map(["Ki", "Mi", "Gi", "Ti", "Pi", "Ei"].map((suffix, i) => [
 
 function parseQuantity(input: string): Quantity | null {
   const match = /^([+-]?)(\d*(?:\.\d*)?)([eE][+-]?\d+|[A-Za-z]*)$/.exec(input);
-  if (!match || match[0].length !== input.length || !/\d/.test(match[2]!)) return null;
+  if (match?.[0].length !== input.length || !/\d/.test(match[2]!)) return null;
   const [, sign, numeric, suffix] = match as unknown as [string, string, string, string];
   const signedExp = /^[eE][+-]?\d+$/.test(suffix) ? Number(suffix.slice(1)) : undefined;
   const decimal = signedExp ?? DECIMAL.get(suffix);
@@ -51,7 +51,7 @@ function image(input: string): ImageReference {
   let registry = "index.docker.io";
   const domain = parts[0] ?? "";
   if (parts.length > 1 && (domain.includes(".") || domain.includes(":") || domain === "localhost")) {
-    if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*(?::[0-9]+)?$/.test(domain))
+    if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*(?::\d+)?$/.test(domain))
       throw new Error("Unsupported image registry");
     registry = parts.shift()!;
     if (registry === "docker.io") registry = "index.docker.io";
@@ -61,12 +61,12 @@ function image(input: string): ImageReference {
   parts.push(name ?? "");
   const repo = parts.join("/");
   if (extra !== undefined || !parts.every(part => /^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$/.test(part)) ||
-      !/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(tag) || repo.length > 255)
+      !/^\w[\w.-]{0,127}$/.test(tag) || repo.length > 255)
     throw new Error("Invalid or unsupported image reference");
   return new ImageReference(registry, registry === "index.docker.io" && parts.length === 1 ? `library/${repo}` : repo, tag);
 }
 
-class CelSets {}
+class CelSets { readonly library = "sets"; }
 export const offlineSets = new CelSets();
 
 function scalarEqual(a: unknown, b: unknown): boolean {
@@ -75,6 +75,11 @@ function scalarEqual(a: unknown, b: unknown): boolean {
   if (typeof a === "number" && typeof b === "bigint") return Number.isInteger(a) && BigInt(a) === b;
   if (typeof b === "number" && typeof a === "bigint") return Number.isInteger(b) && BigInt(b) === a;
   return a === b;
+}
+
+function compareQuantity(a: Quantity, b: Quantity): bigint {
+  if (a.nano < b.nano) return -1n;
+  return a.nano > b.nano ? 1n : 0n;
 }
 
 export function registerKyvernoOfflineHelpers(env: Environment): Environment {
@@ -89,7 +94,7 @@ export function registerKyvernoOfflineHelpers(env: Environment): Environment {
   env.registerFunction("Quantity.asInteger(): int", asInteger);
   env.registerFunction("Quantity.isLessThan(Quantity): bool", (a: Quantity, b: Quantity) => a.nano < b.nano);
   env.registerFunction("Quantity.isGreaterThan(Quantity): bool", (a: Quantity, b: Quantity) => a.nano > b.nano);
-  env.registerFunction("Quantity.compareTo(Quantity): int", (a: Quantity, b: Quantity) => a.nano < b.nano ? -1n : a.nano > b.nano ? 1n : 0n);
+  env.registerFunction("Quantity.compareTo(Quantity): int", (a: Quantity, b: Quantity) => compareQuantity(a, b));
   env.registerFunction("Quantity.add(Quantity): Quantity", (a: Quantity, b: Quantity) => new Quantity(a.nano + b.nano));
   env.registerFunction("Quantity.sub(Quantity): Quantity", (a: Quantity, b: Quantity) => new Quantity(a.nano - b.nano));
   env.registerFunction("Quantity.add(int): Quantity", (a: Quantity, b: bigint) => new Quantity(a.nano + b * SCALE));

@@ -11,7 +11,12 @@ function environment(kyverno = false): Environment {
     homogeneousAggregateLiterals: false,
     enableOptionalTypes: true,
   });
-  return kyverno ? (kyvernoEnv ??= registerKyvernoOfflineHelpers(create())) : (env ??= create());
+  if (kyverno) {
+    kyvernoEnv ??= registerKyvernoOfflineHelpers(create());
+    return kyvernoEnv;
+  }
+  env ??= create();
+  return env;
 }
 
 /** Evaluates a CEL expression the way an admission policy would; throws on parse or runtime errors. */
