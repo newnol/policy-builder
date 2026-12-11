@@ -71,10 +71,8 @@ const ANCHOR = /^(=|X|\^|\+|<)?\((.+)\)$/;
 /** Classic validation shapes we cannot yet evaluate with reliable upstream parity. */
 export function unsupportedValidationPattern(pattern: unknown, allowedGlobal?: Obj): string | undefined {
   if (Array.isArray(pattern)) {
-    if (pattern.length > 1 && pattern.some((entry) => isObj(entry) || Array.isArray(entry))) {
-      return "multiple complex array entries";
-    }
-    return pattern.map((entry) => unsupportedValidationPattern(entry, allowedGlobal)).find(Boolean);
+    if (Array.isArray(pattern[0])) return "nested array pattern";
+    return unsupportedValidationPattern(pattern[0], allowedGlobal);
   }
   if (isObj(pattern)) {
     if (pattern !== allowedGlobal && Object.keys(pattern).some((key) => ANCHOR.exec(key)?.[1] === "<")) return "global anchor";
@@ -116,7 +114,7 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
   if (Array.isArray(pat)) {
     if (!Array.isArray(res)) return fail(path);
     const first: unknown = pat[0];
-    if (first === undefined) return "pass";
+    if (first === undefined) return out.strict ? fail(path) : "pass";
     if (isObj(first)) {
       let matched = res.length === 0;
       for (const [i, el] of res.entries()) {
@@ -127,7 +125,8 @@ function walk(res: unknown, pat: unknown, path: string, out: { path: string | nu
       return matched ? "pass" : "skip";
     }
     for (const [i, el] of res.entries()) {
-      if (!pat.some((p) => matchScalar(el, p, out.strict))) return fail(`${path}[${i}]`);
+      const entries: unknown[] = out.strict ? [first] : pat;
+      if (!entries.some((p) => matchScalar(el, p, out.strict))) return fail(`${path}[${i}]`);
     }
     return "pass";
   }

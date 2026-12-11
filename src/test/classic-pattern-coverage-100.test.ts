@@ -18,6 +18,8 @@ it("keeps Kyverno 1.19.1 scalar-array subset and literal negation semantics", ()
   const actual = (values: string[]) => [{ ...pods[0]!, ...drop(values).spec.containers[0] }];
   expect(check({ pattern: drop(["ALL"]) }, actual([]))).toBe("pass");
   expect(check({ pattern: drop(["ALL", "NET_RAW"]) }, actual(["ALL"]))).toBe("pass");
+  expect(check({ pattern: drop(["NET_RAW", "ALL"]) }, actual(["ALL"]))).toBe("fail");
+  expect(check({ pattern: drop([]) }, actual(["ALL"]))).toBe("fail");
   expect(check({ pattern: drop(["ALL"]) }, actual(["ALL", "NET_RAW"]))).toBe("fail");
   const pull = (value: string) => ({ pattern: { spec: { containers: [{ imagePullPolicy: value }] } } });
   const always = [{ ...pods[0]!, imagePullPolicy: "Always" }];
@@ -26,7 +28,7 @@ it("keeps Kyverno 1.19.1 scalar-array subset and literal negation semantics", ()
 });
 
 it.each([
-  { spec: { containers: [{ "(name)": "sidecar-*" }, { image: "!*:latest" }] } },
+  { spec: { containers: [[{ "(name)": "sidecar-*" }]] } },
   { metadata: { "<(name)": "sample" } },
   { metadata: { labels: { team: "1-5" } } },
   { metadata: { labels: { team: "<=1h" } } },
@@ -58,4 +60,12 @@ it("globally skips an unmatched simple container selector before checking siblin
     [...pods, { name: "api", image: "demo:1" }])).toBe("pass");
   expect(check({ pattern: { spec: { containers } } },
     [...pods, { name: "api", image: "other:1" }])).toBe("fail");
+});
+
+
+it("honors only the first map pattern, with and without a conditional anchor", () => {
+  const checkContainers = (containers: object[]) => check({ pattern: { spec: { containers } } });
+  expect(checkContainers([{ "(name)": "sidecar-*", image: "demo:1" }, { image: "!*:1" }])).toBe("skipped");
+  expect(checkContainers([{ image: "demo:1" }, { image: "!*:1" }])).toBe("pass");
+  expect(checkContainers([{ image: "!*:1" }, { image: "demo:1" }])).toBe("fail");
 });
