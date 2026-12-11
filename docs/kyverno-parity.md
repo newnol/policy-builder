@@ -48,6 +48,12 @@ và không yêu cầu registry, credentials hay cài policy vào bất kỳ clus
 
 ## Đợt tiếp theo: chạy trên cluster dùng một lần
 
+Job CI **Check real Kyverno admission in Kind** dùng cùng 5 phạm vi và 12
+resource mẫu với Deny và Warn, tổng 120 server-side dry-run. Job không tạo Pod
+hay ConfigMap lâu dài, và log phân biệt cho phép, từ chối và warning. Đọc trạng
+thái exact commit trước khi gọi là đã đạt. Audit/PolicyReport và các điểm dưới
+đây vẫn cần test riêng.
+
 Dựng cluster Kind sạch với kubeconfig riêng và ghim phiên bản Kubernetes,
 Kyverno, CRD và Helm. Chạy test trên namespace mẫu, không dùng production.
 Giữ ba cột độc lập: Policy Builder, Kyverno CLI, admission/đầu ra live.
@@ -72,4 +78,4 @@ Mỗi tính năng có case pass, fail và out-of-scope/unknown thích hợp.
 
 Chỉ gọi một tính năng “khớp admission” khi fixture đó đã chạy trên cluster và
 có bằng chứng tương ứng như Status, object sau xử lý, warning header hoặc
-PolicyReport. Chưa có xác nhận live trong bộ test này.
+PolicyReport. Lượt dry-run không thay cho báo cáo được lưu hoặc hoạt động nền.

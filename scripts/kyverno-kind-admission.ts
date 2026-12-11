@@ -79,10 +79,12 @@ for (const action of ["Deny", "Warn"] as const) {
   for (const scope of PARITY_SCOPES) {
     mustSucceed(["apply", "-f", "-"], parityCelPolicy(action, scope.selector));
     const expected = action === "Deny" ? "deny" : "warn";
-    await waitFor(
-      "Pod/shop/missing",
-      scope.selected.some((n) => n === "shop") ? expected : "allow",
-    );
+    for (const namespace of ["shop", "payments", "ops"]) {
+      await waitFor(
+        `Pod/${namespace}/missing`,
+        scope.selected.some((n) => n === namespace) ? expected : "allow",
+      );
+    }
     for (const target of PARITY_TARGETS) {
       const wanted =
         target.isPod && !target.compliant && scope.selected.some((ns) => ns === target.namespace)
