@@ -117,6 +117,7 @@ interface RunOut {
   status: RuleStatus;
   message: L;
   changes?: MergeChange[];
+  evidence?: RuleResult["evidence"];
   obj?: Obj;
   generated?: GenItem[];
 }
@@ -316,13 +317,27 @@ function celChecks(
         },
       });
     }
-    for (const v of validations) {
+    for (const [validationIndex, v] of validations.entries()) {
       if (!isObj(v)) continue;
       const expr = str(v["expression"]);
-      if (evaluateExpression(expr, ctx) === true) continue;
+      const verdict = evaluateExpression(expr, ctx);
+      if (typeof verdict !== "boolean") throw new Error("Expected a boolean CEL validation result");
+      if (verdict) continue;
       let message = str(v["message"], fallback || `failed expression: ${expr}`);
-      if (typeof v["messageExpression"] === "string") message = String(evaluateExpression(v["messageExpression"], ctx));
-      return { status: "fail", message: same(message) };
+      if (typeof v["messageExpression"] === "string") {
+        try {
+          const dynamic = evaluateExpression(v["messageExpression"], ctx);
+          if (typeof dynamic === "string" && dynamic.trim() && !/[\r\n]/.test(dynamic)) message = dynamic;
+        } catch {
+          // A broken diagnostic must not alter the validation verdict.
+        }
+      }
+      const paramName = isObj(ctx["params"]) ? nameOf(ctx["params"]) : "";
+      return {
+        status: "fail",
+        message: same(message),
+        evidence: { kind: "cel", validationIndex, expression: expr, ...(paramName && { paramName }) },
+      };
     }
     return { status: "pass", message: PASS };
   } catch (e) {
@@ -1110,6 +1125,7 @@ export function runEngine(input: EngineInput): EngineOutput {
           status: r.status,
           message: r.message,
           changes: r.changes ?? [],
+          ...(r.evidence && { evidence: r.evidence }),
         });
         if (r.obj) {
           current = r.obj;

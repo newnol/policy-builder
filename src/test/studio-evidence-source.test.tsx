@@ -59,6 +59,10 @@ spec: {policyName: native, validationActions: [Deny]}
   expect(findSavedEvidenceRuleSource(applied, [file(policy), file(binding + "# edit", "binding.yaml")], new Set(), native)).toBeNull();
   const multi = [file(policy + "    - expression: 'false'\n"), applied[1]!];
   expect(findSavedEvidenceRuleSource(multi, multi, new Set(), native)).toBeNull();
+  const indexed = { ...native, evidence: { kind: "cel", validationIndex: 1, expression: "false" } } as const;
+  expect(findSavedEvidenceRuleSource(multi, multi, new Set(), indexed))
+    .toEqual({ path: "policy.yaml", line: 7 });
+  expect(findSavedEvidenceRuleSource(multi, applied, new Set(), indexed)).toBeNull();
 });
 
 it("opens default net-debug evidence at the exact validation, asks the editor to focus, and refuses a changed draft", async () => {

@@ -72,6 +72,17 @@ describe("static admission attachments", () => {
     expect(row.outcome).toBe(outcome);
     expect(evaluation.complete).toBe(true);
   });
+  it("collects the first failed CEL index and falls back to the authored message", () => {
+    const { row } = simulate([vap({ validations: [
+      { expression: "true" },
+      { expression: "false", message: "Authored", messageExpression: "'fallback'.substring(100)" },
+      { expression: "false", message: "Later" },
+    ] }), bind()]);
+    expect(row.outcome).toBe("blocked");
+    expect(row.results[0]?.message.en).toBe("Authored");
+    expect(row.results[0]?.evidence).toEqual({ kind: "cel", validationIndex: 1, expression: "false" });
+    expect(simulate([vap({ validations: [{ expression: "42" }] }), bind()]).row.outcome).toBe("unknown");
+  });
   it("keeps the identity and independent scope of multiple bindings", () => {
     const { row } = simulate([
       vap(),

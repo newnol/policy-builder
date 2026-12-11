@@ -21,6 +21,7 @@ export interface RuleResult {
   status: RuleStatus;
   message: L;
   changes: string[];
+  evidence?: { kind: "cel"; validationIndex: number; expression: string; paramName?: string };
 }
 
 export interface ResourceResult {

@@ -81,7 +81,7 @@ it("opens the saved native validation instead of the unrelated active policy fil
   fireEvent.click(results());
   fireEvent.click(screen.getByRole("button", { name: "native-source / native-source-binding" }));
   expect(editor.getByRole("tab", { name: /^policy-2\.yaml/, selected: true })).toBeInTheDocument();
-  expect(await yaml()).toHaveAttribute("data-source-line", "8");
+  expect(await yaml()).toHaveAttribute("data-source-line", "9");
   expect(await yaml()).toHaveAttribute("data-focus-request", "true");
   expect(screen.queryByTestId("stale-note")).not.toBeInTheDocument();
 });
@@ -125,7 +125,7 @@ it.each([
   const { yaml, editor } = await setup(old);
   fireEvent.click(screen.getByRole("button", { name: nativeResult }));
   expect(editor.getByRole("tab", { name: /^policy-2\.yaml/, selected: true })).toBeInTheDocument();
-  expect(await yaml()).toHaveAttribute("data-source-line", "8");
+  expect(await yaml()).toHaveAttribute("data-source-line", "9");
 });
 
 it("keeps the classic editor fallback when the rule is inside a Kubernetes List", async () => {

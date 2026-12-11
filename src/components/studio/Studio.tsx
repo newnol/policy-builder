@@ -1568,7 +1568,10 @@ export function Studio({ lang, onLang }: Props) {
                               <button
                                 type="button"
                                 className="cursor-pointer truncate text-left font-mono text-xs font-medium underline decoration-dotted underline-offset-2 hover:text-primary"
-                                onClick={() => jumpToRule(r.policy, r.rule)}
+                                onClick={() => {
+                                  if (r.evidence) setRuleSourceUnavailable(!jumpToEvidenceSource(r));
+                                  else jumpToRule(r.policy, r.rule);
+                                }}
                               >
                                 {r.policy}
                                 {r.rule !== r.policy ? ` / ${r.rule}` : ""}

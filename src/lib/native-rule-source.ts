@@ -12,7 +12,7 @@ type NativeSource = {
 };
 type ParsedDocument = ReturnType<typeof parseAllDocuments>[number];
 type InputNode = { object: unknown; node: YAMLMap | null };
-type SavedDocument = { entry: WorkspaceEntry; object: Obj; kind: string; name: string; line: number | undefined; expressionLine: number | undefined };
+type SavedDocument = { entry: WorkspaceEntry; object: Obj; kind: string; name: string; line: number | undefined; expressionLine: number | undefined; node: YAMLMap | null; lines: LineCounter };
 
 const noCandidate: NativeSource = { status: "other-policy", location: null };
 const unavailable: NativeSource = { status: "unavailable", location: null };
@@ -77,7 +77,7 @@ function describeNode(
   const line = native ? validationLine(node, lines) : undefined;
   const expressionLine = native || isKyvernoCelPolicy(object) ? singleExpressionLine(node, lines) : undefined;
   // Classic and Kyverno CEL results use the display fallback; native identities do not.
-  return [{ entry, object, kind, name: rawName || "policy", line, expressionLine }];
+  return [{ entry, object, kind, name: rawName || "policy", line, expressionLine, node, lines }];
 }
 
 function savedDocuments(
@@ -144,14 +144,48 @@ export function findSavedEvidenceRuleSource(
   applied: readonly WorkspaceEntry[],
   drafts: readonly WorkspaceEntry[],
   disabled: ReadonlySet<string>,
-  rule: Pick<RuleResult, "policy" | "rule" | "type" | "status">,
+  rule: Pick<RuleResult, "policy" | "rule" | "type" | "status" | "evidence">,
 ): Location | null {
   if (rule.type !== "validate" || (rule.status !== "pass" && rule.status !== "fail")) return null;
   try {
     const documents = savedDocuments(applied, disabled);
-    const candidates = documents.filter(({ entry, name }) => entry.role === "policy" && name === rule.policy);
+    const candidates = rule.evidence
+      ? documents.filter((doc) => doc.entry.role === "policy" && doc.name === rule.policy &&
+          (isNativePolicy(doc.object) || hasCompetingRule(doc, rule)))
+      : documents.filter(({ entry, name }) => entry.role === "policy" && name === rule.policy);
     const [candidate] = candidates;
-    if (candidates.length !== 1 || !candidate?.expressionLine || !stillSaved(candidate.entry, drafts)) return null;
+    if (candidates.length !== 1 || !candidate || !stillSaved(candidate.entry, drafts)) return null;
+    if (rule.evidence) {
+      const spec = candidate.node?.get("spec", true);
+      if (!isMap(spec) || rawDocumentName(candidate.object) !== rule.policy) return null;
+      let validations;
+      if (isNativePolicy(candidate.object)) {
+        const bindings = documents.filter((doc) => isMatchingBinding(doc, rule));
+        if (bindings.length !== 1 || !stillSaved(bindings[0]!.entry, drafts)) return null;
+        validations = spec.get("validations", true);
+      } else if (isKyvernoCelPolicy(candidate.object) && rule.policy === rule.rule) {
+        validations = spec.get("validations", true);
+      } else if (["ClusterPolicy", "Policy"].includes(candidate.kind) &&
+                 String(candidate.object["apiVersion"]).startsWith("kyverno.io/")) {
+        const rules = spec.get("rules", true);
+        if (!isSeq(rules)) return null;
+        const matches = rules.items.filter((node, idx) =>
+          isMap(node) && (node.get("name") || `rule-${idx + 1}`) === rule.rule);
+        if (matches.length !== 1 || !isMap(matches[0])) return null;
+        const validate = matches[0].get("validate", true);
+        const cel = isMap(validate) ? validate.get("cel", true) : null;
+        validations = isMap(cel) ? cel.get("expressions", true) : null;
+      }
+      const item = isSeq(validations) ? validations.items[rule.evidence.validationIndex] : null;
+      const expression = isMap(item)
+        ? item.items.find(({ key }) => isScalar(key) && key.value === "expression")
+        : undefined;
+      if (!isScalar(expression?.key) || !isScalar(expression.value) ||
+          expression.value.value !== rule.evidence.expression) return null;
+      const offset = expression.key.range?.[0];
+      return offset === undefined ? null : { path: candidate.entry.path, line: candidate.lines.linePos(offset).line };
+    }
+    if (!candidate.expressionLine) return null;
     if (isNativePolicy(candidate.object)) {
       return findNativeSource(documents, drafts, rule, true).location;
     }
