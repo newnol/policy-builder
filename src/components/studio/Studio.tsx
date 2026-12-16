@@ -110,6 +110,8 @@ function resourceGroupOf(r: ResourceResult, groupBy: "namespace" | "node"): stri
     : (r.kind === "Namespace" ? r.name : r.namespace || "__cluster__");
 }
 
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 const IMPORT_NOTICES = {
   empty: { vi: "Không có tệp YAML nào được chọn.", en: "No YAML files were selected." },
   failed: { vi: "Không đọc được các tệp đã chọn. Workspace không thay đổi.", en: "Could not read this selection. Your workspace was not changed." },
@@ -702,8 +704,8 @@ export function Studio({ lang, onLang }: Props) {
   const groupLabel = (name: string) => name === "__unscheduled__" ? (lang === "vi" ? "Chưa có node" : "No node")
     : name === "__nonpod__" ? (lang === "vi" ? "Tài nguyên khác" : "Other resources")
     : name === "__cluster__" ? (lang === "vi" ? "Cấp cluster" : "Cluster-scoped") : name;
-  const groups = useMemo(() => [...new Set(resources.map((r) => resourceGroupOf(r, groupBy)))].sort(), [resources, groupBy]);
-  const kinds = useMemo(() => [...new Set(resources.map((r) => r.kind))].sort(), [resources]);
+  const groups = useMemo(() => [...new Set(resources.map((r) => resourceGroupOf(r, groupBy)))].sort(compareText), [resources, groupBy]);
+  const kinds = useMemo(() => [...new Set(resources.map((r) => r.kind))].sort(compareText), [resources]);
   const filtered = useMemo(() => resources.filter((r) => {
     const matchesText = `${r.kind} ${r.name} ${r.namespace} ${r.nodeName ?? ""} ${r.images.join(" ")}`.toLowerCase().includes(query.toLowerCase());
     const matchesOutcome = outcomeFilter === "all" || (outcomeFilter === "flagged"
