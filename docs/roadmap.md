@@ -14,6 +14,17 @@ Three architectural pillars differentiate the project:
 2. **Spatial impact + direct YAML traceability:** A 2D map coupled with searchable tables and line-accurate editor jumps makes blocked, mutated, and generated resources legible at a glance.
 3. **Honest simulation semantics:** Unsupported policy features never silently pass — every rule gap surfaces explicitly as an unsimulated error with an incomplete-evaluation banner.
 
+## Current focus: a trustworthy test-and-inspect loop
+
+The default path is **policy + resource → run → see the affected resource → inspect the exact rule and evidence**. Preserve draft YAML and the selected resource throughout that loop. The editor is an input surface, not a competing AI authoring product. AI authoring, autocomplete, and further engine expansion are not current priorities; historical ideas below are not commitments.
+
+1. **Establish the reference.** Extend the existing [Kyverno parity suite](kyverno-parity.md) against separate, disposable Kind clusters with pinned Kubernetes and Kyverno versions. Record the operation, selector context, actions, and fixture revision. Keep CLI comparison separate from runtime evidence.
+   Start by joining existing browser and Kind outputs by fixture ID/revision, then add one real Audit reference case: the API accepts the resource, and a later PolicyReport records the violation for the same resource UID. A missing report at timeout is inconclusive; an explicit selector control establishes out-of-scope.
+2. **Fix high-impact divergences first.** Reuse existing fixtures and extend CREATE/UPDATE, selectors, and exceptions with pass, violation, and out-of-scope cases. Record Deny as an API rejection, Warn as an API warning, and Audit as accepted plus a later PolicyReport in a test namespace. Use before/after objects for mutation, not status alone. A known mismatch gets a minimal regression case; unsupported behavior stays explicit.
+3. **Expose evidence without interrupting the workflow.** Show when a result is a local simulation, when a corresponding fixture was verified against a specific Kyverno version, and when no comparison exists. A published fixture result is not proof the user's live cluster would behave identically. With edited YAML, link the reference as an example, not as verification of the edit.
+
+Track agreement by feature and operation, with mismatches and unsupported cases shown separately. Inspect any false allowed/denied result before optimizing the overall number. [Milestone tracker (Linear NEW-5)](https://linear.app/newnol/issue/NEW-5/policy-builder-kyverno-parity-and-evidence-roadmap).
+
 ## What exists today
 
 - **Multi-file browser workspace:** Vertical `Policy`, `Resources`, and `Context` file-tab sidebar (`WorkspaceFiles`), local YAML/folder import with a pre-apply review panel, non-destructive built-in example policy insertion (`examples/<id>.yaml`), per-file and per-policy toggles, inline rename/dirty-delete guards, and versioned `.json` workspace export/import.
@@ -83,16 +94,15 @@ A simulated outcome is not an observed event or proof of a live cluster's state.
 
 **Acceptance:** Editing YAML in a 500-resource workspace maintains responsive keystrokes; benchmark methodology and metrics are documented; strict `tsc` runs in CI with zero errors; persistence remains opt-in only.
 
-### Milestone 7 — Visual policy authoring, What-If diff & deeper Kyverno fidelity (Next · P1)
+### Milestone 7 — What-If diff & deeper Kyverno fidelity (Next · P1)
 
-**Goal:** Help users write stronger policies and preview policy changes before rolling them out.
+**Goal:** Explain policy outcomes and preview impact before rollout, using defensible evidence.
 
 - **What-If impact diff mode:** Pin a baseline policy evaluation and visualize what flips (`+newly blocked`, `-newly compliant`, `severity changed`) in the Compliance Score, resource list, and cluster map when tweaking rules or adding a new policy file.
-- **Guided Rule Composer:** Add structured, non-destructive form builders that generate clean Kyverno YAML (`ClusterPolicy` and `ValidatingPolicy` CEL) for common controls (PSS profiles, allowed registries / digest enforcement, required metadata labels, resource requests/limits), with YAML remaining editable as the source of truth.
 - **Remediation suggestions:** Pair blocked and audited rule results with concrete YAML fix snippets (`spec.containers[].securityContext`, missing labels, tag replacements) so developers know how to pass the check.
 - **Higher Kyverno coverage:** Close high-frequency gaps tracked in [supported behavior](supported-behavior.md) — `mutate.patchesJson6902`, `foreach` loops in `validate` and `mutate`, rule `preconditions` / `deny.conditions`, `validate.podSecurity` subrules, and `MutatingPolicy` (CEL).
 
-**Acceptance:** Every composer-generated policy validates cleanly and links to What-If impact deltas; `patchesJson6902`, `foreach`, and `preconditions` have fixture coverage matching upstream Kyverno CLI behavior.
+**Acceptance:** What-If deltas lead to the affected resource and rule. Changed behavior has versioned regression fixtures; claims about admission are backed by API evidence, not just CLI results.
 
 ### Milestone 8 — Multi-engine admission workbench (`#18` · Mid-Term · P2)
 
@@ -127,7 +137,7 @@ The product is a static, browser-based policy workbench. Direct cluster connecti
 | Next (P1) | End-to-end map profiling | Follow-up to `#15` | `#2` | Documented Studio metrics beyond the isolated SVG smoke. |
 | Now (P1) | Strict `tsc --noEmit` CI enforcement | — | None | 0 errors across the repo; `tsc --noEmit` added as a required CI step. |
 | Next (P1) | What-If baseline diff & remediation hints | — | — | Diff score + map/list delta badges + suggested YAML patches for failures. |
-| Next (P1) | Guided Kyverno Rule Composer + `foreach` / `patchesJson6902` | — | — | Visual rule builder outputting valid YAML + expanded Kyverno matrix tests. |
+| Next (P1) | Kyverno admission fidelity and evidence | — | — | Versioned Kind fixtures, explicit gaps, and traceable results. |
 | Done | Second browser-local policy adapter | `#18` | `EngineAdapter` | Workspace evaluation, upstream fixtures and explicit unsupported results. |
 | Later (P2/P3) | `kyverno test` bundle & PR report export | — | — | Deterministic CLI-ready `kyverno-test.yaml` archive & Markdown/CSV export. |
 

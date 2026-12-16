@@ -4,7 +4,15 @@
 
 # Policy Builder
 
-A static, browser-based workspace for writing and exploring Kubernetes policies. No cluster connection or kubeconfig is required. The current implementation focuses on **Kyverno**, with YAML editing and an interactive 2D map of simulated outcomes. Evaluation is a simulation and may not cover every Kyverno feature; unsupported behavior is reported rather than treated as a pass.
+A browser-local workspace for **visual testing and verification of Kyverno policies**. Load a policy and representative Kubernetes manifests, run a simulation, then trace each affected resource to the rule that explains its result. No cluster connection, kubeconfig, or AI authoring service is required.
+
+## How to read a result
+
+- **Browser simulation** predicts behavior for the supplied inputs; it is not a live admission decision.
+- **Reference evidence** comes from checked-in synthetic fixtures run with pinned Kyverno versions. CLI results and actual API-server admission or background results are recorded separately.
+- **Not simulated** means the browser cannot evaluate that behavior reliably. It is not a pass.
+
+See [supported behavior](docs/supported-behavior.md) and [Kyverno parity and evidence](docs/kyverno-parity.md) for the exact coverage and limitations.
 
 ## Run locally
 
@@ -17,11 +25,11 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Use `bun run lint`, `bun run test`, and `bun run build` to validate changes. See [contributing](CONTRIBUTING.md) for the pull request workflow, [policy engines](docs/policy-engines.md) for the proposed path to supporting other policy technologies, and [supported policy behavior](docs/supported-behavior.md) for the simulation's support matrix against Kyverno. Everything you paste stays in your browser — see [local data & privacy](docs/local-data.md).
+Use `bun run lint`, `bun run test`, and `bun run build` to validate changes. See [contributing](CONTRIBUTING.md) for the pull request workflow. Everything you paste stays in your browser — see [local data & privacy](docs/local-data.md).
 
 ## Roadmap
 
-See the [product roadmap](docs/roadmap.md) for cluster navigation, workload icons, policy engines and future integrations.
+See the [product roadmap](docs/roadmap.md). Current priorities are a seamless test-and-inspect flow and closer agreement with Kyverno on versioned, reproducible cases. AI authoring and autocomplete are out of scope.
 
 ## Deployment
 
