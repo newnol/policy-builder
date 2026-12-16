@@ -8,8 +8,15 @@ import {
 } from "../src/test/fixtures/kyverno-parity";
 
 import { AUDIT_REFERENCE_CASES, AUDIT_REFERENCE_NAMESPACE, AUDIT_REFERENCE_POLICY } from "../src/test/fixtures/kyverno-audit-reference";
+import {
+  canonicalizePolicyDoc,
+  canonicalizePolicyYaml,
+  policyRevisionDigest,
+  type KindAdmissionReport,
+  type KindEvidenceEntry,
+} from "../src/lib/kyverno/policy-canonical";
 
-const config = process.env.KYVERNO_KIND_KUBECONFIG;
+const config = process.env["KYVERNO_KIND_KUBECONFIG"];
 const expectedContext = "kind-policy-builder-admission";
 if (!config) throw new Error("A dedicated Kind kubeconfig is required");
 
@@ -98,12 +105,15 @@ const waitFor = async (resourceId: string, expected: Admission) => {
 // Register early: webhook configuration propagates asynchronously.
 mustSucceed(["create", "namespace", AUDIT_REFERENCE_NAMESPACE]);
 await applyPolicy(stringify(AUDIT_REFERENCE_POLICY));
+const evidence: KindEvidenceEntry[] = [];
 let checks = 0;
+try {
 // Do not treat a successful dry-run as proof of Audit/report generation.
 // Deny + Warn are observable in admission itself; Audit reports need storage.
 for (const action of ["Deny", "Warn"] as const) {
   for (const scope of PARITY_SCOPES) {
-    await applyPolicy(parityCelPolicy(action, scope.selector));
+    const policyYaml = parityCelPolicy(action, scope.selector);
+    await applyPolicy(policyYaml);
     const expected = action === "Deny" ? "deny" : "warn";
     for (const namespace of ["shop", "payments", "ops"]) {
       await waitFor(
@@ -125,6 +135,21 @@ for (const action of ["Deny", "Warn"] as const) {
       }
       checks += 1;
     }
+    const canonical = canonicalizePolicyYaml(policyYaml);
+    if (!canonical) throw new Error(`Cannot canonicalize parity policy for ${action}/${scope.name}`);
+    evidence.push({
+      fixtureId: "kind/parity-label",
+      policyKey: "ValidatingPolicy/parity-label",
+      revision: policyRevisionDigest(canonical),
+      channel: "kind-dry-run",
+      operation: "CREATE",
+      actions: [action],
+      kubernetesVersion: "v1.34.3",
+      kyvernoVersion: "v1.20.0",
+      assertions: PARITY_TARGETS.length,
+      passed: true,
+      note: scope.name,
+    });
     console.log(
       `${action} | ${scope.name} | ${PARITY_TARGETS.length} Kubernetes server dry-runs matched`,
     );
@@ -140,7 +165,7 @@ const updateOracleFixture = {
   metadata: { name: "policy-builder-update-oracle", namespace: "shop" },
   data: { project: "initial" },
 };
-await applyPolicy(stringify({
+const updateOraclePolicy = {
   apiVersion: "policies.kyverno.io/v1",
   kind: "ValidatingPolicy",
   metadata: { name: "policy-builder-update-oracle" },
@@ -152,7 +177,8 @@ await applyPolicy(stringify({
     }] },
     validations: [{ expression: "object.data.project == oldObject.data.project", message: updateOracleFinding }],
   },
-}));
+};
+await applyPolicy(stringify(updateOraclePolicy));
 const original = JSON.parse(mustSucceed(["create", "-f", "-", "-o", "json"], stringify(updateOracleFixture)));
 try {
   if (!original.metadata?.resourceVersion) throw new Error("Missing persisted object resourceVersion");
@@ -184,6 +210,19 @@ try {
     data: { project: "different" },
   }));
   checks += 1;
+  evidence.push({
+    fixtureId: "kind/update-oracle",
+    policyKey: "ValidatingPolicy/policy-builder-update-oracle",
+    revision: policyRevisionDigest(canonicalizePolicyDoc(updateOraclePolicy)),
+    channel: "kind-dry-run",
+    operation: "UPDATE",
+    actions: ["Deny"],
+    kubernetesVersion: "v1.34.3",
+    kyvernoVersion: "v1.20.0",
+    assertions: 3,
+    passed: true,
+    note: "Changed-field UPDATE denied; unchanged UPDATE and CREATE allowed",
+  });
   console.log("UPDATE oldObject oracle: changed field denied, unchanged field and CREATE allowed");
 } finally {
   mustSucceed(["delete", "configmap", updateOracleFixture.metadata.name, "-n", "shop", "--ignore-not-found"]);
@@ -299,6 +338,19 @@ for (const kind of ["Server", "HTTPRoute"] as const) {
   if (result.status !== 0) throw new Error(`Same-namespace Linkerd ${kind} was rejected: ${result.stderr}`);
   checks += 1;
 }
+evidence.push({
+  fixtureId: "resource-lists/check-linkerd-authorizationpolicy",
+  policyKey: "ValidatingPolicy/check-linkerd-authorizationpolicy",
+  revision: policyRevisionDigest(canonicalizePolicyDoc(linkerdPolicy)),
+  channel: "kind-dry-run",
+  operation: "CREATE",
+  actions: ["Deny"],
+  kubernetesVersion: "v1.34.3",
+  kyvernoVersion: "v1.20.0",
+  assertions: 4,
+  passed: true,
+  note: "Audit overridden to Deny for dry-run observability",
+});
 console.log("Linkerd resource.List: empty and cross-namespace denied; same-namespace Server and HTTPRoute allowed");
 // The shipped policy remains Audit; this copy changes only that action so the
 // CREATE dry-run can prove the exact upstream CEL returned a violation.
@@ -369,6 +421,19 @@ for (const result of [submitServerDeployment(true), submitServerService(serverLa
 if (!expectedServerDeny(submitServerService("nonmatching-label"), "Service"))
   throw new Error("Server with a mismatching selection did not deny Service");
 checks += 1;
+evidence.push({
+  fixtureId: "resource-lists/require-linkerd-server",
+  policyKey: "ValidatingPolicy/require-linkerd-server",
+  revision: policyRevisionDigest(canonicalizePolicyDoc(serverPolicy)),
+  channel: "kind-dry-run",
+  operation: "CREATE",
+  actions: ["Deny"],
+  kubernetesVersion: "v1.34.3",
+  kyvernoVersion: "v1.20.0",
+  assertions: 7,
+  passed: true,
+  note: "Audit overridden to Deny for dry-run observability",
+});
 console.log("Linkerd Server selection: absent/mismatched/cross-namespace denied, matching and portless Deployment allowed");
 console.log(
   `${checks} Kubernetes API dry-run assertions passed. All persistent fixtures are confined to the disposable cluster.`,
@@ -402,12 +467,38 @@ while (pending.size) {
     const rows = (results ?? []).filter(r => r.policy === AUDIT_REFERENCE_POLICY.metadata.name &&
       r.rule === "validation" && r.source === "KyvernoValidatingPolicy" && r.properties?.process === "admission review");
     if (!rows.length) continue;
-    if (rows.length !== 1 || rows[0].result !== fixture.expected)
+    if (rows.length !== 1 || rows[0]?.result !== fixture.expected)
       throw new Error(`Unexpected report for ${fixture.name}: ${JSON.stringify(rows)}`);
-    console.log(`Audit admission report: ${fixture.name} uid=${uid} result=${rows[0].result}`);
+    console.log(`Audit admission report: ${fixture.name} uid=${uid} result=${rows[0]?.result}`);
     pending.delete(uid);
   }
   if (pending.size && Date.now() >= reportDeadline)
     throw new Error(`Audit report unverified (timeout): ${JSON.stringify([...pending])}`);
   if (pending.size) await Bun.sleep(1000);
+}
+evidence.push({
+  fixtureId: "kind/audit-configmap-team",
+  policyKey: "ValidatingPolicy/audit-configmap-team",
+  revision: policyRevisionDigest(canonicalizePolicyDoc(AUDIT_REFERENCE_POLICY)),
+  channel: "kind-live-audit",
+  operation: "CREATE",
+  actions: ["Audit"],
+  kubernetesVersion: "v1.34.3",
+  kyvernoVersion: "v1.20.0",
+  assertions: AUDIT_REFERENCE_CASES.length,
+  passed: true,
+  note: "Real CREATE + PolicyReport UID verification",
+});
+} finally {
+  const reportPath = process.env["KYVERNO_KIND_REPORT"]?.trim();
+  if (reportPath) {
+    const report: KindAdmissionReport = {
+      schemaVersion: 1,
+      kubernetesVersion: "v1.34.3",
+      kyvernoVersion: "v1.20.0",
+      generatedAt: new Date().toISOString(),
+      entries: evidence,
+    };
+    await Bun.write(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+  }
 }
