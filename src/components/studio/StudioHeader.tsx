@@ -1,12 +1,15 @@
 import {
   BarChart3,
   ChevronDown,
+  Copy,
   Database,
   Download,
   FileCode2,
+  FileText,
   FolderOpen,
   RotateCcw,
   ShieldCheck,
+  TestTube2,
   Upload,
 } from "lucide-react";
 import type { MutableRefObject, RefObject } from "react";
@@ -43,6 +46,9 @@ export interface StudioHeaderProps {
   onFilesPicked: (list: FileList | null) => Promise<void>;
   onWorkspacePicked: (list: FileList | null) => Promise<void>;
   onExportWorkspace: () => void;
+  onCopyMarkdownReport?: (() => void | Promise<void>) | undefined;
+  onDownloadMarkdownReport?: (() => void) | undefined;
+  onDownloadKyvernoTest?: (() => void) | undefined;
   onOpenRecovery: () => void;
   onResetWorkspace: () => void;
 }
@@ -65,6 +71,9 @@ export default function StudioHeader({
   onFilesPicked,
   onWorkspacePicked,
   onExportWorkspace,
+  onCopyMarkdownReport,
+  onDownloadMarkdownReport,
+  onDownloadKyvernoTest,
   onOpenRecovery,
   onResetWorkspace,
 }: StudioHeaderProps) {
@@ -85,7 +94,7 @@ export default function StudioHeader({
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            className="w-56"
+            className="w-60"
             onCloseAutoFocus={(e) => {
               if (focusRecovery.current) {
                 e.preventDefault();
@@ -111,6 +120,29 @@ export default function StudioHeader({
               <Download className="mr-2 size-4" />
               {t("saveWs")}
             </DropdownMenuItem>
+            {(onCopyMarkdownReport || onDownloadMarkdownReport || onDownloadKyvernoTest) && (
+              <>
+                <DropdownMenuSeparator />
+                {onCopyMarkdownReport && (
+                  <DropdownMenuItem onSelect={() => void onCopyMarkdownReport()}>
+                    <Copy className="mr-2 size-4" />
+                    {t("exportCopyMd")}
+                  </DropdownMenuItem>
+                )}
+                {onDownloadMarkdownReport && (
+                  <DropdownMenuItem onSelect={onDownloadMarkdownReport}>
+                    <FileText className="mr-2 size-4" />
+                    {t("exportDownloadMd")}
+                  </DropdownMenuItem>
+                )}
+                {onDownloadKyvernoTest && (
+                  <DropdownMenuItem onSelect={onDownloadKyvernoTest}>
+                    <TestTube2 className="mr-2 size-4" />
+                    {t("exportKyvernoTest")}
+                  </DropdownMenuItem>
+                )}
+              </>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => { focusRecovery.current = true; onOpenRecovery(); }}>
               <Database className="mr-2 size-4" aria-hidden />

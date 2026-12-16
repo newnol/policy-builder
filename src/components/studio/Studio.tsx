@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { Button } from "@/components/ui/button";
 import { makeT, type DictKey } from "@/lib/i18n";
 import { listPolicies } from "@/lib/kyverno/engine";
+import { buildKyvernoTestManifest, buildMarkdownReport } from "@/lib/kyverno/export-reports";
 import { insertTemplatePack } from "@/lib/kyverno/packs";
 import { extractPolicyDocsByKey } from "@/lib/kyverno/parity-ledger";
 import type { TemplatePack } from "@/lib/kyverno/samples";
 import type { Evaluation, Lang, Outcome, ResourceResult, Source } from "@/lib/kyverno/types";
+import { computeWhatIfDiff, type WhatIfBaseline } from "@/lib/kyverno/what-if";
 import { findSavedEvidenceRuleSource, findSavedNativeRuleSource } from "@/lib/native-rule-source";
 import { cn } from "@/lib/utils";
 import {
@@ -103,6 +105,9 @@ export function Studio({ lang, onLang }: Props) {
   const [focusRequest, setFocusRequest] = useState(0);
   const [fitRequest, setFitRequest] = useState(0);
   const [listLimit, setListLimit] = useState(100);
+  const [baseline, setBaseline] = useState<WhatIfBaseline | null>(null);
+  const [changedOnly, setChangedOnly] = useState(false);
+  const [exportStatus, setExportStatus] = useState("");
 
   const importOpener = useRef<HTMLButtonElement>(null);
   const examplesButton = useRef<HTMLButtonElement>(null);
@@ -160,6 +165,9 @@ export function Studio({ lang, onLang }: Props) {
     onBeginRestore: (snapshot) => {
       clearTemplateNotice();
       clearImportRef.current();
+      setBaseline(null);
+      setChangedOnly(false);
+      setExportStatus("");
       setSelectedId(null);
       setReveal(null);
       setRevealRule(null);
@@ -234,6 +242,9 @@ export function Studio({ lang, onLang }: Props) {
     if (dirty && !window.confirm(t("resetConfirm"))) return;
     clearTemplateNotice();
     setRunAnnounced(false);
+    setBaseline(null);
+    setChangedOnly(false);
+    setExportStatus("");
     showMobilePane("editor");
     const next = createDefaultWorkspace(INITIAL);
     const empty = new Set<string>();
@@ -433,6 +444,11 @@ export function Studio({ lang, onLang }: Props) {
   const policyFilesCount = useMemo(() => files.filter((f) => f.role === "policy").length, [files]);
   const sourceByPolicy = useMemo(() => policySourceMap(appliedFiles), [appliedFiles]);
   const resources = useMemo(() => evaluation?.resources ?? [], [evaluation]);
+  const whatIfDiff = useMemo(
+    () => (baseline && evaluation ? computeWhatIfDiff(baseline.evaluation, evaluation) : null),
+    [baseline, evaluation],
+  );
+  const deltaById = whatIfDiff?.byId;
   const score = evaluation?.score;
   const selected = resources.find((r) => r.id === selectedId) ?? null;
   const groups = useMemo(() => [...new Set(resources.map((r) => resourceGroupOf(r, groupBy)))].sort(compareText), [resources, groupBy]);
@@ -441,13 +457,48 @@ export function Studio({ lang, onLang }: Props) {
     const matchesText = `${r.kind} ${r.name} ${r.namespace} ${r.nodeName ?? ""} ${r.images.join(" ")}`.toLowerCase().includes(query.toLowerCase());
     const matchesOutcome = outcomeFilter === "all" || (outcomeFilter === "flagged"
       ? ["blocked", "audited", "warned", "unknown"].includes(r.outcome) : r.outcome === outcomeFilter);
-    return matchesText && matchesOutcome && (kindFilter === "all" || r.kind === kindFilter) && (!group || resourceGroupOf(r, groupBy) === group);
-  }), [resources, query, outcomeFilter, kindFilter, group, groupBy]);
+    const matchesDelta = !changedOnly || !deltaById || (deltaById.get(r.id)?.delta ?? "unchanged") !== "unchanged";
+    return matchesText && matchesOutcome && matchesDelta && (kindFilter === "all" || r.kind === kindFilter) && (!group || resourceGroupOf(r, groupBy) === group);
+  }), [resources, query, outcomeFilter, changedOnly, deltaById, kindFilter, group, groupBy]);
   const sorted = useMemo(() => [...filtered].sort((a, b) => OUTCOMES.indexOf(a.outcome) - OUTCOMES.indexOf(b.outcome)), [filtered]);
   const outcomeLabels = useMemo(
     () => Object.fromEntries(OUTCOMES.map((o) => [o, t(OUTCOME_META[o].label)])) as Record<Outcome, string>,
     [t],
   );
+
+  const downloadTextFile = (filename: string, mimeType: string, content: string) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    setExportStatus(t("exportDownloadedStatus").replace("{file}", filename));
+  };
+
+  const copyMarkdownReport = async () => {
+    if (!evaluation) return;
+    const report = buildMarkdownReport({ evaluation, lang, whatIfDiff, policyRevisions });
+    try {
+      await navigator.clipboard.writeText(report);
+      setExportStatus(t("exportCopiedStatus"));
+    } catch {
+      setExportStatus(t("exportCopyFailedStatus"));
+    }
+  };
+
+  const downloadMarkdownReport = () => {
+    if (!evaluation) return;
+    const report = buildMarkdownReport({ evaluation, lang, whatIfDiff, policyRevisions });
+    downloadTextFile("policy-builder-report.md", "text/markdown;charset=utf-8", report);
+  };
+
+  const downloadKyvernoTest = () => {
+    if (!evaluation) return;
+    const manifest = buildKyvernoTestManifest({ evaluation, entries: appliedFiles, disabledPolicies });
+    downloadTextFile("kyverno-test.yaml", "application/yaml;charset=utf-8", manifest);
+  };
 
   const startResize = (e: ReactPointerEvent<HTMLDivElement>) => {
     const main = mainRef.current;
@@ -495,6 +546,9 @@ export function Studio({ lang, onLang }: Props) {
         onFilesPicked={onFilesPicked}
         onWorkspacePicked={onWorkspacePicked}
         onExportWorkspace={exportWorkspace}
+        onCopyMarkdownReport={evaluation ? copyMarkdownReport : undefined}
+        onDownloadMarkdownReport={evaluation ? downloadMarkdownReport : undefined}
+        onDownloadKyvernoTest={evaluation ? downloadKyvernoTest : undefined}
         onOpenRecovery={() => setRecoveryOpen(true)}
         onResetWorkspace={resetWorkspace}
       />
@@ -517,6 +571,11 @@ export function Studio({ lang, onLang }: Props) {
         {importNotice && (
           <p role="status" data-testid="import-notice" className="border-b px-4 py-2 text-xs">
             {IMPORT_NOTICES[importNotice][lang]}
+          </p>
+        )}
+        {exportStatus && (
+          <p role="status" data-testid="export-status" className="border-b px-4 py-1.5 text-xs text-muted-foreground">
+            {exportStatus}
           </p>
         )}
       </div>
@@ -657,6 +716,22 @@ export function Studio({ lang, onLang }: Props) {
             dirty={dirty}
             outcomeFilter={outcomeFilter}
             scoreDetailsOpen={scoreDetailsOpen}
+            hasBaseline={baseline !== null}
+            whatIfDiff={whatIfDiff}
+            changedOnly={changedOnly}
+            onPinBaseline={() => {
+              if (!evaluation) return;
+              setBaseline({ evaluation, pinnedAt: new Date().toISOString() });
+              setChangedOnly(false);
+            }}
+            onClearBaseline={() => {
+              setBaseline(null);
+              setChangedOnly(false);
+            }}
+            onToggleChangedOnly={() => {
+              setChangedOnly((prev) => !prev);
+              setListLimit(100);
+            }}
             onToggleScoreDetails={() => setScoreDetailsOpen((open) => !open)}
             onToggleOutcomeFilter={(o) => setOutcomeFilter((cur) => (cur === o ? "all" : o))}
             onViewNotes={() => runNotes.current?.focus()}
@@ -674,6 +749,8 @@ export function Studio({ lang, onLang }: Props) {
             group={group}
             kindFilter={kindFilter}
             outcomeFilter={outcomeFilter}
+            changedOnly={changedOnly}
+            deltaById={deltaById}
             mapFiltersOpen={mapFiltersOpen}
             activeMapFilterCount={activeMapFilterCount}
             focusRequest={focusRequest}
@@ -685,7 +762,7 @@ export function Studio({ lang, onLang }: Props) {
             onFitView={() => setFitRequest((v) => v + 1)}
             onQueryChange={(value) => { setQuery(value); setListLimit(100); }}
             onToggleFilters={() => setMapFiltersOpen((open) => !open)}
-            onClearFilters={() => { setQuery(""); setGroup(""); setKindFilter("all"); setOutcomeFilter("all"); }}
+            onClearFilters={() => { setQuery(""); setGroup(""); setKindFilter("all"); setOutcomeFilter("all"); setChangedOnly(false); }}
             onGroupByChange={(next) => { setGroupBy(next); setGroup(""); }}
             onGroupChange={(next) => { setGroup(next); setListLimit(100); }}
             onKindFilterChange={setKindFilter}
@@ -718,6 +795,7 @@ export function Studio({ lang, onLang }: Props) {
               sorted={sorted}
               listLimit={listLimit}
               selectedId={selectedId}
+              deltaById={deltaById}
               onSelectResource={(id) => selectResource(id)}
               onShowMore={() => setListLimit((v) => v + 100)}
             />

@@ -3,6 +3,7 @@ import { lazy, Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import type { DictKey, T } from "@/lib/i18n";
 import type { Lang, Outcome, ResourceResult, RuleResult } from "@/lib/kyverno/types";
+import type { ResourceDelta } from "@/lib/kyverno/what-if";
 import { cn } from "@/lib/utils";
 import { OUTCOME_META, OUTCOMES } from "./outcome-meta";
 import { Panel } from "./parts";
@@ -22,6 +23,8 @@ export interface ClusterMapPanelProps {
   group: string;
   kindFilter: string;
   outcomeFilter: string;
+  changedOnly?: boolean | undefined;
+  deltaById?: ReadonlyMap<string, ResourceDelta> | undefined;
   mapFiltersOpen: boolean;
   activeMapFilterCount: number;
   focusRequest: number;
@@ -54,6 +57,8 @@ export default function ClusterMapPanel({
   group,
   kindFilter,
   outcomeFilter,
+  changedOnly,
+  deltaById,
   mapFiltersOpen,
   activeMapFilterCount,
   focusRequest,
@@ -118,7 +123,7 @@ export default function ClusterMapPanel({
               : `Resources shown: ${filtered.length} of ${resources.length}.`}
           </span>
         </output>
-        {(query || group || kindFilter !== "all" || outcomeFilter !== "all") && (
+        {(query || group || kindFilter !== "all" || outcomeFilter !== "all" || changedOnly) && (
           <button
             type="button"
             className="cursor-pointer rounded px-1.5 py-1 text-xs font-medium text-primary hover:bg-accent"
@@ -160,6 +165,7 @@ export default function ClusterMapPanel({
             onRevealEvidenceSource={onRevealEvidenceSource}
             labels={{ outcome: outcomeLabels, clusterScoped: t("clusterScoped") }}
             lang={lang}
+            deltaById={deltaById}
           />
         </Suspense>
       </div>

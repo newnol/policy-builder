@@ -1,7 +1,8 @@
 import { Ban, Check, CircleHelp, Flag, Minus, Pencil, Plus, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { KeyboardEvent } from "react";
-import type { T } from "@/lib/i18n";
+import type { DictKey, T } from "@/lib/i18n";
 import type { Action, Lang, Outcome, ResourceResult, RuleResult } from "@/lib/kyverno/types";
+import type { DeltaKind, ResourceDelta } from "@/lib/kyverno/what-if";
 
 export type EvidenceSourceActions = {
   onRevealEvidenceSource?: ((rule: RuleResult) => boolean) | undefined;
@@ -21,7 +22,26 @@ export interface ClusterMapProps extends EvidenceSourceActions {
   /** Controlled policy filter; when undefined the map keeps its own filter state. */
   policy?: string | null | undefined;
   onPolicyChange?: ((policy: string | null) => void) | undefined;
+  deltaById?: ReadonlyMap<string, ResourceDelta> | undefined;
 }
+
+export const DELTA_LABEL_KEY: Partial<Record<DeltaKind, DictKey>> = {
+  "newly-blocked": "deltaNewlyBlocked",
+  "newly-flagged": "deltaNewlyFlagged",
+  "newly-compliant": "deltaNewlyCompliant",
+  "severity-up": "deltaSeverityUp",
+  "severity-down": "deltaSeverityDown",
+  added: "deltaAdded",
+};
+
+export const DELTA_GLYPH: Partial<Record<DeltaKind, { symbol: string; fill: string }>> = {
+  "newly-blocked": { symbol: "+!", fill: "fill-block-ink" },
+  "newly-flagged": { symbol: "+?", fill: "fill-audit-ink" },
+  "newly-compliant": { symbol: "-✓", fill: "fill-allow-ink" },
+  "severity-up": { symbol: "↑", fill: "fill-audit-ink" },
+  "severity-down": { symbol: "↓", fill: "fill-allow-ink" },
+  added: { symbol: "+", fill: "fill-primary" },
+};
 
 export interface ViewBox {
   x: number;

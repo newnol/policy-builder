@@ -34,6 +34,7 @@ export default function ClusterMap({
   lang = "vi",
   policy: controlledPolicy,
   onPolicyChange,
+  deltaById,
 }: ClusterMapProps) {
   const t = useMemo(() => makeT(lang), [lang]);
   const popRef = useRef<HTMLDivElement>(null);
@@ -252,6 +253,7 @@ export default function ClusterMap({
                       slot={slot}
                       res={shown ?? raw}
                       off={shown === null}
+                      delta={deltaById?.get(slot.id)}
                       groupBy={groupBy}
                       far={far}
                       selected={slot.id === selectedId}

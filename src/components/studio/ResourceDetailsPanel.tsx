@@ -1,10 +1,12 @@
 import { RuleEvidenceDetails } from "@/components/scene/RuleEvidenceDetails";
 import { inputOccurrenceLabel, type T } from "@/lib/i18n";
+import { suggestRemediation } from "@/lib/kyverno/remediation";
 import type { Lang, ResourceResult, RuleResult } from "@/lib/kyverno/types";
 import { workloadIcon } from "@/lib/kyverno/workload-icon";
 import { cn } from "@/lib/utils";
 import { ACTION_LABEL, OUTCOME_META, STATUS_META, TYPE_LABEL } from "./outcome-meta";
 import { Panel } from "./parts";
+import RemediationHintCard from "./RemediationHintCard";
 import WorkloadGlyph from "./WorkloadGlyph";
 
 export interface ResourceDetailsPanelProps {
@@ -119,34 +121,38 @@ export default function ResourceDetailsPanel({
             )}
             {selected.results.length > 0 && (
               <ul className="divide-y divide-border/70 border-t">
-                {selected.results.map((r, i) => (
-                  <li key={i} className="py-2.5 last:pb-0">
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                      <button
-                        type="button"
-                        className="cursor-pointer truncate text-left font-mono text-xs font-medium underline decoration-dotted underline-offset-2 hover:text-primary"
-                        onClick={() => onRevealRule(r)}
-                      >
-                        {r.policy}
-                        {r.rule !== r.policy ? ` / ${r.rule}` : ""}
-                      </button>
-                      <span className={cn("shrink-0 rounded-sm px-1.5 py-0.5 text-[11px] font-medium", STATUS_META[r.status].badge)}>
-                        {t(STATUS_META[r.status].label)}
-                      </span>
-                    </div>
-                    <p className={cn("mt-0.5 text-[11px] font-medium", TYPE_LABEL[r.type].text)}>
-                      {TYPE_LABEL[r.type].label}
-                      {r.action && (r.type === "validate" || r.type === "verifyImages") ? ` · ${ACTION_LABEL[r.action]}` : ""}
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{r.message[lang]}</p>
-                    {r.evidence && <RuleEvidenceDetails evidence={r.evidence} lang={lang} />}
-                    {r.changes.map((c) => (
-                      <p key={c} className="mt-1 break-all font-mono text-xs text-mutate">
-                        + {c}
+                {selected.results.map((r, i) => {
+                  const remediation = suggestRemediation(selected, r);
+                  return (
+                    <li key={i} className="py-2.5 last:pb-0">
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                        <button
+                          type="button"
+                          className="cursor-pointer truncate text-left font-mono text-xs font-medium underline decoration-dotted underline-offset-2 hover:text-primary"
+                          onClick={() => onRevealRule(r)}
+                        >
+                          {r.policy}
+                          {r.rule !== r.policy ? ` / ${r.rule}` : ""}
+                        </button>
+                        <span className={cn("shrink-0 rounded-sm px-1.5 py-0.5 text-[11px] font-medium", STATUS_META[r.status].badge)}>
+                          {t(STATUS_META[r.status].label)}
+                        </span>
+                      </div>
+                      <p className={cn("mt-0.5 text-[11px] font-medium", TYPE_LABEL[r.type].text)}>
+                        {TYPE_LABEL[r.type].label}
+                        {r.action && (r.type === "validate" || r.type === "verifyImages") ? ` · ${ACTION_LABEL[r.action]}` : ""}
                       </p>
-                    ))}
-                  </li>
-                ))}
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{r.message[lang]}</p>
+                      {r.evidence && <RuleEvidenceDetails evidence={r.evidence} lang={lang} />}
+                      {r.changes.map((c) => (
+                        <p key={c} className="mt-1 break-all font-mono text-xs text-mutate">
+                          + {c}
+                        </p>
+                      ))}
+                      {remediation && <RemediationHintCard hint={remediation} lang={lang} t={t} />}
+                    </li>
+                  );
+                })}
               </ul>
             )}
             {selected.afterYaml && (

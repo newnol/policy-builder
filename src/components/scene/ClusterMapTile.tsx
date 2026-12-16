@@ -2,8 +2,9 @@ import { Pencil } from "lucide-react";
 import { inputOccurrenceLabel, type T } from "@/lib/i18n";
 import { TILE_H, TILE_W, type MapSlot } from "@/lib/kyverno/layout";
 import type { ResourceResult } from "@/lib/kyverno/types";
+import type { ResourceDelta } from "@/lib/kyverno/what-if";
 import { cn } from "@/lib/utils";
-import { type ClusterMapProps, FOCUS_RING, LOOK, onKey } from "./cluster-map-helpers";
+import { type ClusterMapProps, DELTA_GLYPH, DELTA_LABEL_KEY, FOCUS_RING, LOOK, onKey } from "./cluster-map-helpers";
 import MapGlyph from "./MapGlyph";
 
 export interface ClusterMapTileProps {
@@ -14,6 +15,7 @@ export interface ClusterMapTileProps {
   selected: boolean;
   /** Not simulated under the active policy: dimmed, not focusable, ignores clicks. */
   off: boolean;
+  delta?: ResourceDelta | undefined;
   labels: ClusterMapProps["labels"];
   t: T;
   onOpen: (id: string) => void;
@@ -27,6 +29,7 @@ export default function ClusterMapTile({
   far,
   selected,
   off,
+  delta,
   labels,
   t,
   onOpen,
@@ -49,7 +52,10 @@ export default function ClusterMapTile({
   const iconSize = far ? 14 * 1.6 : 14;
   const nsPart = res.namespace ? `, ${t("map_namespace")} ${res.namespace}` : "";
   const occurrence = inputOccurrenceLabel(t, res);
-  const label = `${res.kind} ${res.name}${nsPart}${occurrence ? `, ${occurrence}` : ""}: ${labels.outcome[res.outcome]}`;
+  const deltaKey = delta ? DELTA_LABEL_KEY[delta.delta] : undefined;
+  const deltaPart = deltaKey ? `, ${t(deltaKey)}` : "";
+  const deltaGlyph = delta ? DELTA_GLYPH[delta.delta] : undefined;
+  const label = `${res.kind} ${res.name}${nsPart}${occurrence ? `, ${occurrence}` : ""}: ${labels.outcome[res.outcome]}${deltaPart}`;
   const open = () => {
     if (!off) onOpen(res.id);
   };
@@ -103,6 +109,17 @@ export default function ClusterMapTile({
           className="text-mutate"
           strokeDasharray={res.outcome === "blocked" ? "2 2" : undefined}
         />
+      )}
+      {deltaGlyph && !off && (
+        <text
+          x={x + TILE_W - 7}
+          y={y + TILE_H - 7}
+          textAnchor="end"
+          aria-hidden="true"
+          className={cn("font-mono text-[10px] font-bold", deltaGlyph.fill)}
+        >
+          {deltaGlyph.symbol}
+        </text>
       )}
     </g>
   );
