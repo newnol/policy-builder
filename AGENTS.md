@@ -35,5 +35,5 @@ use the editor.
 - Kyverno logic lives in `src/lib/kyverno/` as plain TypeScript with no UI imports, so it stays unit-testable: `engine.ts` (parse + evaluate + score), `pattern.ts` (validate patterns, selectors, strategic merge), `cel.ts` (CEL), `layout.ts` (2D card and tile positions). Tests are in `src/test/kyverno-engine.test.ts`.
 - The engine evaluates the pasted YAML itself, never a parallel description of it; a feature it cannot simulate must return a rule result with status `error` (shown as "not simulated"), never a silent pass.
 - The SVG cluster map (`src/components/scene/ClusterMap.tsx`) renders `layoutMap()` and the engine's results. Studio lazy-loads the map and editor; only the editor needs the `<ClientOnly>` wrapper.
-- Every user-facing string is bilingual (`{ vi, en }`): UI strings in `src/lib/i18n.ts`, engine messages inline. Language and mode live in the URL search (`?lang=en&mode=expert`).
+- Every user-facing string is bilingual (`{ vi, en }`): UI strings in `src/lib/i18n.ts`, engine messages inline. Language lives in the URL search (`?lang=en`).
 - Reuse the status color tokens in `src/styles.css` for panels and SVG fills/strokes. Do not duplicate the palette in code.

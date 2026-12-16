@@ -7,7 +7,7 @@ import type {
   PinnedRequireLabelsScenario,
 } from "@/lib/kyverno/demos/pinned-require-labels";
 import type { Lang } from "@/lib/kyverno/types";
-import { OUTCOME_META } from "./parts";
+import { OUTCOME_META } from "./outcome-meta";
 
 const SCENARIOS: { id: PinnedRequireLabelsScenario; label: DictKey }[] = [
   { id: "not-supplied", label: "labelDemoUnknown" },

@@ -13,7 +13,7 @@ import {
 } from "react";
 import { PodOutcomeExplanation } from "@/components/scene/PodOutcomeExplanation";
 import { Button } from "@/components/ui/button";
-import { OUTCOME_META, STATUS_META, TYPE_LABEL } from "@/components/studio/parts";
+import { OUTCOME_META, STATUS_META, TYPE_LABEL } from "@/components/studio/outcome-meta";
 import { inputOccurrenceLabel, makeT, type T } from "@/lib/i18n";
 import { layoutMap, MAP_AGGREGATE_ABOVE, TILE_H, TILE_W, type MapGroup, type MapSlot } from "@/lib/kyverno/layout";
 import type { Action, Lang, Outcome, ResourceResult, RuleResult } from "@/lib/kyverno/types";

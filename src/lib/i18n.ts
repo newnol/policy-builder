@@ -167,6 +167,12 @@ export const DICT = {
   map_aggregate: l("{n} tài nguyên · bấm để xem", "{n} resources · select to open"),
   map_filtered: l("{n}/{total} tài nguyên", "{n}/{total} resources"),
   map_clear_filter: l("Xóa lọc", "Clear filter"),
+  notFoundTitle: l("Không tìm thấy trang", "Page not found"),
+  notFoundDesc: l("Trang bạn tìm không tồn tại hoặc đã được di chuyển.", "The page you're looking for doesn't exist or has been moved."),
+  errorTitle: l("Không thể tải trang này", "This page didn't load"),
+  errorDesc: l("Đã xảy ra lỗi không mong muốn. Bạn có thể thử tải lại hoặc quay về trang chủ.", "Something went wrong on our end. You can try refreshing or head back home."),
+  goHome: l("Về trang chủ", "Go home"),
+  tryAgain: l("Thử lại", "Try again"),
 } as const;
 
 export type DictKey = keyof typeof DICT;

@@ -53,7 +53,8 @@ import type {
   Source,
 } from "@/lib/kyverno/types";
 import { cn } from "@/lib/utils";
-import { ACTION_LABEL, OUTCOME_META, OUTCOMES, Panel, Segmented, STATUS_META, TYPE_LABEL } from "./parts";
+import { Panel, Segmented } from "./parts";
+import { ACTION_LABEL, OUTCOME_META, OUTCOMES, STATUS_META, TYPE_LABEL } from "./outcome-meta";
 import { WorkspaceFiles } from "./WorkspaceFiles";
 import { EditorFileChooser } from "./EditorFileChooser";
 import { RequireLabelsDemo } from "./RequireLabelsDemo";
@@ -102,6 +103,14 @@ const mostSevere = (resources: ResourceResult[]): string | null => {
   }
   return null;
 };
+
+function resourceGroupOf(r: ResourceResult, groupBy: "namespace" | "node"): string {
+  return groupBy === "node"
+    ? (r.kind === "Pod" ? r.nodeName || "__unscheduled__" : "__nonpod__")
+    : (r.kind === "Namespace" ? r.name : r.namespace || "__cluster__");
+}
+
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 const IMPORT_NOTICES = {
   empty: { vi: "Không có tệp YAML nào được chọn.", en: "No YAML files were selected." },
@@ -689,22 +698,19 @@ export function Studio({ lang, onLang }: Props) {
   const allPolicies = useMemo(() => listPolicies(appliedCompiled.input.policy), [appliedCompiled.input.policy]);
   const policyFilesCount = useMemo(() => files.filter((f) => f.role === "policy").length, [files]);
   const sourceByPolicy = useMemo(() => policySourceMap(appliedFiles), [appliedFiles]);
-  const resources = evaluation?.resources ?? [];
+  const resources = useMemo(() => evaluation?.resources ?? [], [evaluation]);
   const score = evaluation?.score;
   const selected = resources.find((r) => r.id === selectedId) ?? null;
-  const groupOf = (r: ResourceResult) => groupBy === "node"
-    ? (r.kind === "Pod" ? r.nodeName || "__unscheduled__" : "__nonpod__")
-    : (r.kind === "Namespace" ? r.name : r.namespace || "__cluster__");
   const groupLabel = (name: string) => name === "__unscheduled__" ? (lang === "vi" ? "Chưa có node" : "No node")
     : name === "__nonpod__" ? (lang === "vi" ? "Tài nguyên khác" : "Other resources")
     : name === "__cluster__" ? (lang === "vi" ? "Cấp cluster" : "Cluster-scoped") : name;
-  const groups = useMemo(() => [...new Set(resources.map(groupOf))].sort(), [resources, groupBy]);
-  const kinds = useMemo(() => [...new Set(resources.map((r) => r.kind))].sort(), [resources]);
+  const groups = useMemo(() => [...new Set(resources.map((r) => resourceGroupOf(r, groupBy)))].sort(compareText), [resources, groupBy]);
+  const kinds = useMemo(() => [...new Set(resources.map((r) => r.kind))].sort(compareText), [resources]);
   const filtered = useMemo(() => resources.filter((r) => {
     const matchesText = `${r.kind} ${r.name} ${r.namespace} ${r.nodeName ?? ""} ${r.images.join(" ")}`.toLowerCase().includes(query.toLowerCase());
     const matchesOutcome = outcomeFilter === "all" || (outcomeFilter === "flagged"
       ? ["blocked", "audited", "warned", "unknown"].includes(r.outcome) : r.outcome === outcomeFilter);
-    return matchesText && matchesOutcome && (kindFilter === "all" || r.kind === kindFilter) && (!group || groupOf(r) === group);
+    return matchesText && matchesOutcome && (kindFilter === "all" || r.kind === kindFilter) && (!group || resourceGroupOf(r, groupBy) === group);
   }), [resources, query, outcomeFilter, kindFilter, group, groupBy]);
   const sorted = useMemo(() => [...filtered].sort((a, b) => OUTCOMES.indexOf(a.outcome) - OUTCOMES.indexOf(b.outcome)), [filtered]);
   const outcomeLabels = useMemo(
