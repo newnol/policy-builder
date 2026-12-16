@@ -1,9 +1,11 @@
 import type { RefObject } from "react";
 import type { T } from "@/lib/i18n";
+import { matchPolicyProvenance } from "@/lib/kyverno/parity-ledger";
 import type { Evaluation, Lang, PolicyInfo } from "@/lib/kyverno/types";
 import { cn } from "@/lib/utils";
 import { ACTION_LABEL, TYPE_LABEL } from "./outcome-meta";
 import { Panel } from "./parts";
+import PolicyEvidenceBadge from "./PolicyEvidenceBadge";
 
 export interface PoliciesPanelProps {
   lang: Lang;
@@ -13,6 +15,7 @@ export interface PoliciesPanelProps {
   disabledPolicies: ReadonlySet<string>;
   policyFilesCount: number;
   sourceByPolicy: Map<string, string>;
+  policyRevisions?: ReadonlyMap<string, string> | undefined;
   runNotes: RefObject<HTMLDivElement | null>;
   onTogglePolicy: (key: string) => void;
   onOpenPolicyFile: (srcPath: string) => void;
@@ -26,6 +29,7 @@ export default function PoliciesPanel({
   disabledPolicies,
   policyFilesCount,
   sourceByPolicy,
+  policyRevisions,
   runNotes,
   onTogglePolicy,
   onOpenPolicyFile,
@@ -37,6 +41,11 @@ export default function PoliciesPanel({
           const key = `${p.kind}/${p.name}`;
           const off = disabledPolicies.has(key);
           const srcPath = sourceByPolicy.get(key);
+          const provenance = matchPolicyProvenance({
+            policy: p,
+            revision: policyRevisions?.get(key),
+            operation: evaluation.operation,
+          });
           return (
             <li key={key} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 font-mono">
               <label className="inline-flex cursor-pointer items-center gap-2">
@@ -62,6 +71,7 @@ export default function PoliciesPanel({
                   {srcPath}
                 </button>
               )}
+              <PolicyEvidenceBadge provenance={provenance} lang={lang} t={t} />
             </li>
           );
         })}

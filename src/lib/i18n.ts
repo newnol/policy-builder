@@ -173,6 +173,19 @@ export const DICT = {
   errorDesc: l("Đã xảy ra lỗi không mong muốn. Bạn có thể thử tải lại hoặc quay về trang chủ.", "Something went wrong on our end. You can try refreshing or head back home."),
   goHome: l("Về trang chủ", "Go home"),
   tryAgain: l("Thử lại", "Try again"),
+  evidenceLocal: l("Mô phỏng cục bộ", "Local simulation"),
+  evidenceRefCli: l("Đối chiếu: CLI {v}", "Ref: CLI {v}"),
+  evidenceRefKind: l("Đối chiếu: Kind {v}", "Ref: Kind {v}"),
+  evidencePartialGap: l("Đối chiếu một phần", "Partial ref"),
+  evidenceEditedRef: l("Đã sửa · chỉ tham khảo", "Edited · ref only"),
+  evidenceOpMismatch: l("Khác tác vụ · tham khảo", "Op mismatch · ref only"),
+  evidenceDetailsAria: l("Chi tiết bằng chứng cho {policy}", "Evidence details for {policy}"),
+  evidenceFixtureLabel: l("Fixture đối chiếu", "Reference fixture"),
+  evidenceRevisionLabel: l("Bản ghi chuẩn", "Canonical digest"),
+  evidenceDisclaimer: l(
+    "Mô phỏng cục bộ và fixture đối chiếu không bảo đảm hành vi giống hệt trên cluster thật.",
+    "Local simulation and reference fixtures do not guarantee identical live cluster behavior.",
+  ),
 } as const;
 
 export type DictKey = keyof typeof DICT;

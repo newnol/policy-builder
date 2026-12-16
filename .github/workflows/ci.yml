@@ -130,7 +130,17 @@ jobs:
           /usr/local/bin/policy-builder-kubectl --kubeconfig "$KYVERNO_KIND_KUBECONFIG" create -f kyverno.yaml
           /usr/local/bin/policy-builder-kubectl --kubeconfig "$KYVERNO_KIND_KUBECONFIG" -n kyverno rollout status deployment/kyverno-admission-controller --timeout=240s
       - name: Compare expected Deny and Warning with server-side dry-run
+        env:
+          KYVERNO_KIND_REPORT: ${{ runner.temp }}/kyverno-kind-admission.json
         run: bun scripts/kyverno-kind-admission.ts
+      - name: Upload Kind admission evidence report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: kyverno-kind-admission
+          path: ${{ runner.temp }}/kyverno-kind-admission.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Delete the disposable cluster
         if: always()
         run: |

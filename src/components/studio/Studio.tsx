@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { makeT, type DictKey } from "@/lib/i18n";
 import { listPolicies } from "@/lib/kyverno/engine";
 import { insertTemplatePack } from "@/lib/kyverno/packs";
+import { extractPolicyDocsByKey } from "@/lib/kyverno/parity-ledger";
 import type { TemplatePack } from "@/lib/kyverno/samples";
 import type { Evaluation, Lang, Outcome, ResourceResult, Source } from "@/lib/kyverno/types";
 import { findSavedEvidenceRuleSource, findSavedNativeRuleSource } from "@/lib/native-rule-source";
@@ -428,6 +429,7 @@ export function Studio({ lang, onLang }: Props) {
     [errors],
   );
   const allPolicies = useMemo(() => listPolicies(appliedCompiled.input.policy), [appliedCompiled.input.policy]);
+  const policyRevisions = useMemo(() => extractPolicyDocsByKey(appliedCompiled.input.policy), [appliedCompiled.input.policy]);
   const policyFilesCount = useMemo(() => files.filter((f) => f.role === "policy").length, [files]);
   const sourceByPolicy = useMemo(() => policySourceMap(appliedFiles), [appliedFiles]);
   const resources = useMemo(() => evaluation?.resources ?? [], [evaluation]);
@@ -730,6 +732,7 @@ export function Studio({ lang, onLang }: Props) {
               disabledPolicies={disabledPolicies}
               policyFilesCount={policyFilesCount}
               sourceByPolicy={sourceByPolicy}
+              policyRevisions={policyRevisions}
               runNotes={runNotes}
               onTogglePolicy={togglePolicy}
               onOpenPolicyFile={(srcPath) => {
